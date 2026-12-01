@@ -5,13 +5,21 @@ Dùng cho: salon-auto / fanpage-auto trên Railway
 
 1. CHUẨN BỊ SERVER TRÊN RAILWAY
 --------------------------------------------------------------------
-1) Deploy mã nguồn (salon-auto hoặc fanpage-auto) lên Railway.
-2) Khai báo biến môi trường GEMINI_API_KEY, GEMINI_MODEL... trong tab
-   Variables của Railway.
+1) Deploy mã nguồn (salon-auto) lên Railway.
+2) Khai báo biến môi trường trong tab Variables của Railway:
+   - GEMINI_API_KEY=...
+   - GEMINI_MODEL=gemini-3.5-flash-lite
+   - R2_MOTHER_IMAGES=https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/before-after.jpg,https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/ingredient.jpg
+   - R2_FEEDBACK_IMAGES=https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/feedback.jpg
+   - PRODUCT_EXTRA_INFO=(tùy chọn: điền giá bán, combo, chính sách ship...)
+   Lưu ý: Link ảnh trên Cloudflare R2 phải bật Public access (HTTPS).
+   Nếu nhiều ảnh trong cùng 1 nhóm thì cách nhau bởi dấu phẩy (,).
 3) Vào Settings -> Networking -> Generate Domain để lấy link dạng:
    https://<ten-app>.up.railway.app
-   Endpoint API dùng cho Botcake sẽ là:
-   https://<ten-app>.up.railway.app/api/reply
+   - Endpoint Dynamic (khuyên dùng để bắn nhiều tin + ảnh R2):
+     https://<ten-app>.up.railway.app/api/reply?format=dynamic
+   - Endpoint thường (dùng với Save Respond):
+     https://<ten-app>.up.railway.app/api/reply
 
 
 2. KẾT NỐI FANPAGE VÀO BOTCAKE (MIỄN PHÍ 500K TIN/THÁNG)
@@ -42,26 +50,39 @@ Dùng cho: salon-auto / fanpage-auto trên Railway
 1) Ở menu bên trái, vào: Automation -> Tin nhắn mặc định -> bấm
    nút "Chỉnh sửa" (góc trên bên phải).
 
-2) Cấu hình "Nội dung #1" (Gọi API lấy câu trả lời):
+2) Cấu hình "Nội dung #1" (Gọi API lấy câu trả lời + nhớ ngữ cảnh):
    - Trong "Thêm một nội dung" -> bấm "Nhiều hơn" -> TOOLS -> chọn
      "JSON API (Gửi yêu cầu API)".
-   - Request:
-     + Method: POST
-     + URL: https://<ten-app>.up.railway.app/api/reply
    - Tab "Headers":
      + Key: Content-Type   |   Value: application/json
-   - Tab "Body" (Request Body):
+   - Tab "Body" (Request Body) - BẮT BUỘC gửi kèm sender_id để bot nhớ câu trước:
      {
+       "sender_id": "{{psid}}",
        "message": "{{last_text_input}}"
      }
-     (Mẹo: đặt con trỏ vào giữa 2 dấu "" và gõ "{{" để chọn đúng
-      biến "Tin nhắn cuối cùng của khách" trong gợi ý của Botcake).
-   - Khung "Save Respond" (góc dưới bên phải):
-     + JSON path: reply
-     + Lưu vào custom field: ai_reply
-   - Bấm "Xong".
-   - Lưu ý: Xóa bỏ ô Văn bản rỗng nếu có trong Nội dung #1 (để Nội
-     dung #1 chỉ chứa duy nhất khối xanh "Request Added").
+     (Mẹo: đặt con trỏ vào giữa 2 dấu "" và gõ "{{" để chọn biến
+      ID khách hàng và "Tin nhắn cuối cùng của khách" của Botcake).
+
+   * CHỌN 1 TRONG 2 CÁCH GỬI TIN & ẢNH:
+
+   [CÁCH A - KHUYÊN DÙNG: Gửi nhiều tin nhắn + ảnh R2 tự động]
+   - Method: POST
+   - URL: https://<ten-app>.up.railway.app/api/reply?format=dynamic
+   - Trong Botcake chọn chế độ Dynamic / Nội dung động (nếu gói hỗ trợ)
+     -> API sẽ trả sẵn chuẩn "version": "v2" với mảng "messages" gồm cả
+     tin nhắn chữ và ảnh R2 theo đúng thứ tự kịch bản, không cần tạo Nội dung #2.
+
+   [CÁCH B - Dùng Save Respond & Custom Field]
+   - Method: POST
+   - URL: https://<ten-app>.up.railway.app/api/reply
+   - Nếu chỉ cần gửi 1 tin chữ gộp:
+     + Khung "Save Respond": JSON path: reply -> Lưu vào: ai_reply
+     + Sang "Nội dung #2" thêm khối Văn bản {{ai_reply}}.
+   - Nếu muốn tách từng tin và ảnh bằng Custom Field (cần thêm Condition
+     kiểm tra biến khác rỗng trước khi gửi trên Botcake):
+     API đã trả sẵn các trường phẳng:
+     text_1, text_2, text_3, text_4, image_1, image_2, image_3.
+   - Bấm "Xong", xóa ô Văn bản rỗng nếu có trong Nội dung #1.
 
 3) Tạo "Nội dung #2" (Gửi câu trả lời ra Messenger):
    - Ở cột bên trái, bấm "Tạo bước tiếp theo (+)" -> "Tin nhắn mới"

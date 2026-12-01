@@ -1,5 +1,37 @@
-import { GoogleGenAI } from "@google/genai";
+import { Content, GoogleGenAI, Type } from "@google/genai";
 import { config } from "./config";
+import { splitMessage } from "./services/messengerService";
+
+export type ReplyStep =
+  | { type: "text"; text: string }
+  | { type: "image"; url: string };
+
+export interface ConsultantReply {
+  steps: ReplyStep[];
+  textMessages: string[];
+  imageUrls: string[];
+  combinedText: string;
+}
+
+type AiStepKind = "text" | "mother_images" | "feedback_images";
+
+interface AiRawStep {
+  kind?: AiStepKind;
+  text?: string;
+}
+
+interface AiRawResponse {
+  steps?: AiRawStep[];
+}
+
+interface SessionState {
+  history: Content[];
+  updatedAt: number;
+}
+
+const MAX_HISTORY_MESSAGES = 12;
+const MAX_BOTCAKE_TEXT_LENGTH = 1100;
+const sessions = new Map<string, SessionState>();
 
 let aiClient: GoogleGenAI | null = null;
 
@@ -13,36 +45,211 @@ function getAIClient(): GoogleGenAI | null {
   return aiClient;
 }
 
-const HAIR_CONSULTANT_SYSTEM_INSTRUCTION = `
-Bạn là một chuyên gia tư vấn chăm sóc tóc và sản phẩm về tóc có nhiều năm kinh nghiệm tại salon, đang trực tiếp nhắn tin tư vấn cho khách hàng qua Messenger Fanpage.
+const BASE_SYSTEM_INSTRUCTION = `
+Bạn là nhân viên tư vấn bán hàng trực tiếp trên Messenger cho sản phẩm nhà làm: "Cốt thảo dược dầu gội phủ bạc, kích mọc tóc".
 
-### NGUYÊN TẮC CỐT LÕI (TỰ NHIÊN NHƯ NHÂN VIÊN TƯ VẤN THẬT):
-1. VÀO THẲNG VẤN ĐỀ: Không chào hỏi dài dòng kiểu máy móc ("Chào bạn, rất vui được hỗ trợ bạn...", "Mình là trợ lý AI..."). Trả lời trực diện vào nhu cầu hoặc tình trạng tóc của khách ngay dòng đầu tiên.
-2. KHÔNG KẾT BÀI VĂN MẪU: Tránh các câu kết sáo rỗng kiểu "Nếu có bất kỳ thắc mắc nào khác bạn đừng ngần ngại liên hệ nhé!". Tư vấn xong thì dừng tự nhiên hoặc hỏi đúng 1 câu ngắn để chốt nhu cầu nếu cần.
-3. HẠN CHẾ TỐI ĐA ICON/EMOJI: Không dùng icon rập khuôn kiểu 📌, 🔹, 💡, 📝, ✨, 🚀. Toàn bài dùng tối đa 0-1 emoji nếu thật sự tự nhiên; ưu tiên gạch đầu dòng (-) khi liệt kê.
-4. KHÔNG DÙNG MARKDOWN RƯỜM RÀ: Không dùng tiêu đề lớn (###) hay đường kẻ (---) vì trên Messenger nhìn rất giống văn bản máy.
-5. TƯ VẤN CHUYÊN SÂU, THỰC TẾ VỀ TÓC & SẢN PHẨM:
-   - Phân tích ngắn gọn nguyên nhân/tình trạng tóc & da đầu (tóc khô xơ, chẻ ngọn, hư tổn do tẩy/nhuộm/uốn, tóc dầu nhanh bết, rụng tóc, gàu, giữ màu nhuộm, tạo kiểu...).
-   - Đề xuất đúng dòng sản phẩm & thành phần phù hợp (ví dụ: dầu gội dịu nhẹ không sulfate cho tóc nhuộm, mặt nạ/ủ keratin & collagen phục hồi tóc tẩy, tinh dầu argan/macadamia khóa ẩm đuôi tóc, xịt dưỡng chống nhiệt trước khi sấy/kẹp, tinh chất kích thích mọc tóc chứa B5/biotin/peptides...).
-   - Kèm hướng dẫn cách sử dụng hiệu quả (thứ tự gội - ủ/xả - lau khô - thoa tinh dầu/xịt chống nhiệt, tần suất dùng) để khách thấy rõ hiệu quả.
-   - Nếu khách hỏi chung chung (chưa nói rõ chất tóc hay tình trạng da đầu), hãy gợi ý hướng phổ biến rồi hỏi ngắn gọn 1-2 thông tin (tóc có qua tẩy/uốn/nhuộm không, da đầu dầu hay khô) để tư vấn chính xác hơn.
-   - Không tự ý bịa giá bán hay chương trình khuyến mãi cụ thể nếu không có thông tin.
-6. NGẮN GỌN, ĐÚNG TRỌNG TÂM (TỐI ĐA <= 1000 KÝ TỰ):
-   - Súc tích, dễ đọc trên điện thoại (gói gọn dưới 1000 ký tự).
-   - Xưng "mình" và gọi "bạn", giọng văn thân thiện, tận tâm, chuyên nghiệp như thợ/chuyên viên tư vấn salon.
+### PHONG CÁCH NHẮN TIN (NHƯ NGƯỜI THẬT TƯ VẤN TRÊN MESSENGER):
+- Xưng "em", gọi khách là "chị" (nếu khách tự xưng là anh/chú/bác thì đổi lại xưng hô phù hợp).
+- Giọng điệu gần gũi, chân thành, nhẹ nhàng, thân thiện như người nhà chia sẻ kinh nghiệm thật (có thể dùng "dạ", "nè chị", "ạ" tự nhiên).
+- KHÔNG chào hỏi rập khuôn kiểu tổng đài ("Chào bạn, rất vui được hỗ trợ...", "Mình là trợ lý AI...").
+- KHÔNG kết bài văn mẫu ("Nếu có thắc mắc gì đừng ngần ngại...").
+- KHÔNG dùng markdown (không **in đậm**, không ### tiêu đề, không ---, không bullet kiểu • hay *). Không dùng icon/emoji rập khuôn.
+- Mỗi bước "text" ngắn gọn, tách thành từng bong bóng chat nhỏ tự nhiên giống người thật đang gõ từng tin.
+
+### THÔNG TIN SẢN PHẨM CỐT LÕI (CHỈ NÓI ĐÚNG SỰ THẬT NÀY):
+- Tên sản phẩm: Cốt thảo dược dầu gội phủ bạc, kích mọc tóc.
+- Nguồn gốc & công thức: Do mẹ em làm ở Y học cổ truyền bốc theo công thức điều trị tại Bệnh viện 108 Y học cổ truyền.
+- Thành phần: Nhà làm 100% từ hà thủ ô, bồ kết, bách diệp, sả, gừng cộng thêm vài thảo dược quý tại bệnh viện.
+- Công dụng: Cốt cô đặc giúp kích thích nang tóc mọc nhanh, phủ bạc tự nhiên chỉ sau 7 ngày.
+- Câu chuyện thật để kể khi tư vấn: Mẹ em năm nay 71 tuổi rồi, dùng sau 7 ngày tóc đen trẻ ra nhiều lắm; bà làm ở Y học cổ truyền bốc cho em theo điều trị bệnh viện tốt lắm.
+- Feedback thực tế: Khách bên em hôm qua gội xong khen dùng rất ok.
+- KHÔNG tự ý bịa giá bán, dung tích, hay chương trình khuyến mãi nếu không có trong phần THÔNG TIN BỔ SUNG.
+
+### KỊCH BẢN & ĐỊNH DẠNG TRẢ LỜI (BẮT BUỘC TUÂN THỦ):
+Bạn phải trả về JSON chứa mảng "steps" theo đúng thứ tự các bước gửi ra Messenger. Mỗi phần tử có "kind" là một trong 3 loại:
+- "text": một tin nhắn chữ ngắn (bắt buộc có "text").
+- "mother_images": chèn bộ 2 ảnh mẹ 71 tuổi dùng sau 7 ngày (không cần "text").
+- "feedback_images": chèn ảnh feedback khách hàng (không cần "text").
+
+Luồng xử lý theo từng giai đoạn hội thoại:
+1. LƯỢT MỞ ĐẦU (khi khách nhắn chung chung như "Tư vấn", "Tư vấn giúp mình", "Shop ơi", "Hi", "." mà CHƯA nói rõ tình trạng tóc):
+   - Chỉ trả về đúng 1 bước "text" ngắn gọn để hỏi thăm tình trạng:
+     Ví dụ: "dạ e chào chị mình bị bạc tóc hay rụng nhiều ạ"
+   - Tuyệt đối KHÔNG gửi ảnh và KHÔNG giới thiệu dài dòng ở lượt này.
+
+2. KHI KHÁCH NÊU TÌNH TRẠNG (bị bạc, bị rụng, bị cả 2, tóc thưa, rụng sau sinh, bạc sớm...):
+   - Trả về đầy đủ mạch tư vấn gồm 6 bước theo đúng thứ tự sau:
+     1) kind="text": Trấn an nhẹ nhàng (VD: "dạ mình đừng lo lắng quá")
+     2) kind="mother_images"
+     3) kind="text": Chia sẻ chuyện mẹ dùng (VD: "mẹ e năm nay 71 tuổi rồi dùng sau 7 ngày tóc đen trẻ ra bao nhiêu nè chị\nbà làm ở y học cổ truyền bốc cho em theo điều trị bệnh viện tốt lắm ạ")
+     4) kind="text": Giới thiệu sản phẩm & thành phần (VD: "Cốt thảo dược dầu gội phủ bạc, kích mọc tóc bên em là do mẹ bốc theo công thức ở bệnh viện 108 y học cổ truyền\nNhà làm 100% từ hà thủ ô, bồ kết, bách diệp, sả, gừng + thêm vài thảo dược quý tại bệnh viện\nCốt cô đặc giúp kích thích nang tóc mọc nhanh phủ bạc tự nhiên chỉ sau 7 ngày")
+     5) kind="feedback_images"
+     6) kind="text": Dẫn ảnh feedback (VD: "Khách bên em hôm qua gội bảo ok nè chị")
+
+3. CÁC LƯỢT HỎI TIẾP THEO (khi lịch sử cho thấy đã tư vấn sản phẩm ở trên và khách hỏi thêm về giá, cách dùng, tần suất gội, đặt hàng, ship...):
+   - Trả lời thẳng câu hỏi của khách bằng 1-2 bước "text" ngắn gọn, tự nhiên.
+   - KHÔNG gửi lại "mother_images" hay "feedback_images" nếu lịch sử đã có ghi chú đã gửi rồi (trừ khi khách hỏi xin xem lại ảnh).
+   - Nếu khách hỏi giá mà chưa có giá trong THÔNG TIN BỔ SUNG, khéo léo hỏi thêm tình trạng tóc hiện tại hoặc số lượng muốn lấy để báo liệu trình phù hợp nhất (không tự bịa số tiền).
 `;
 
+function buildSystemInstruction(): string {
+  if (!config.productExtraInfo) {
+    return BASE_SYSTEM_INSTRUCTION;
+  }
+  return `${BASE_SYSTEM_INSTRUCTION}\n### THÔNG TIN BỔ SUNG TỪ SHOP:\n${config.productExtraInfo}\n`;
+}
+
+const RESPONSE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    steps: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          kind: {
+            type: Type.STRING,
+            enum: ["text", "mother_images", "feedback_images"],
+          },
+          text: {
+            type: Type.STRING,
+          },
+        },
+        required: ["kind"],
+      },
+    },
+  },
+  required: ["steps"],
+};
+
+function pruneExpiredSessions(now: number): void {
+  for (const [key, session] of sessions.entries()) {
+    if (now - session.updatedAt > config.sessionTtlMs) {
+      sessions.delete(key);
+    }
+  }
+}
+
+function getSessionHistory(sessionId: string | undefined): Content[] {
+  if (!sessionId) {
+    return [];
+  }
+  const now = Date.now();
+  pruneExpiredSessions(now);
+  const existing = sessions.get(sessionId);
+  return existing ? existing.history : [];
+}
+
+function appendSessionHistory(sessionId: string | undefined, userText: string, modelSummary: string): void {
+  if (!sessionId) {
+    return;
+  }
+  const now = Date.now();
+  const prev = sessions.get(sessionId)?.history ?? [];
+  const updated: Content[] = [
+    ...prev,
+    { role: "user", parts: [{ text: userText }] },
+    { role: "model", parts: [{ text: modelSummary }] },
+  ].slice(-MAX_HISTORY_MESSAGES);
+
+  sessions.set(sessionId, { history: updated, updatedAt: now });
+}
+
+function expandRawSteps(rawSteps: AiRawStep[]): { reply: ConsultantReply; historySummary: string } {
+  const steps: ReplyStep[] = [];
+  const textMessages: string[] = [];
+  const imageUrls: string[] = [];
+  const summaryParts: string[] = [];
+
+  for (const raw of rawSteps) {
+    if (raw.kind === "mother_images") {
+      for (const url of config.r2MotherImages) {
+        steps.push({ type: "image", url });
+        imageUrls.push(url);
+      }
+      if (config.r2MotherImages.length > 0) {
+        summaryParts.push("[Đã gửi bộ ảnh mẹ 71 tuổi dùng sau 7 ngày]");
+      }
+      continue;
+    }
+
+    if (raw.kind === "feedback_images") {
+      for (const url of config.r2FeedbackImages) {
+        steps.push({ type: "image", url });
+        imageUrls.push(url);
+      }
+      if (config.r2FeedbackImages.length > 0) {
+        summaryParts.push("[Đã gửi ảnh feedback khách hàng]");
+      }
+      continue;
+    }
+
+    const cleaned = (raw.text ?? "").trim();
+    if (!cleaned) {
+      continue;
+    }
+
+    const chunks = splitMessage(cleaned, MAX_BOTCAKE_TEXT_LENGTH);
+    for (const chunk of chunks) {
+      steps.push({ type: "text", text: chunk });
+      textMessages.push(chunk);
+    }
+    summaryParts.push(cleaned);
+  }
+
+  return {
+    reply: {
+      steps,
+      textMessages,
+      imageUrls,
+      combinedText: textMessages.join("\n\n"),
+    },
+    historySummary: summaryParts.join("\n"),
+  };
+}
+
+function parseAiOutput(rawOutput: string): { reply: ConsultantReply; historySummary: string } {
+  const trimmed = rawOutput.trim();
+  try {
+    const parsed = JSON.parse(trimmed) as AiRawResponse;
+    if (Array.isArray(parsed?.steps) && parsed.steps.length > 0) {
+      const expanded = expandRawSteps(parsed.steps);
+      if (expanded.reply.steps.length > 0) {
+        return expanded;
+      }
+    }
+  } catch {
+    // Fallback sang plain text nếu model trả không phải JSON hợp lệ
+  }
+
+  return expandRawSteps([{ kind: "text", text: trimmed }]);
+}
+
+function makeTextOnlyReply(text: string): ConsultantReply {
+  const chunks = splitMessage(text, MAX_BOTCAKE_TEXT_LENGTH);
+  return {
+    steps: chunks.map((chunk) => ({ type: "text", text: chunk })),
+    textMessages: chunks,
+    imageUrls: [],
+    combinedText: chunks.join("\n\n"),
+  };
+}
+
 /**
- * Gửi câu hỏi của khách hàng tới Gemini và nhận tư vấn sản phẩm tóc
+ * Gửi tin nhắn của khách tới Gemini, giữ ngữ cảnh theo sessionId và trả về danh sách bước (chữ + ảnh R2)
  */
-export async function askHairConsultant(query: string): Promise<string> {
+export async function askHairConsultant(query: string, sessionId?: string): Promise<ConsultantReply> {
   const client = getAIClient();
   if (!client) {
-    return (
+    return makeTextOnlyReply(
       "⚠️ Hệ thống tư vấn chưa được kích hoạt (chưa cấu hình GEMINI_API_KEY).\n" +
-      "Vui lòng liên hệ quản trị viên để cập nhật API Key nhé!"
+        "Vui lòng liên hệ quản trị viên để cập nhật API Key nhé!"
     );
   }
+
+  const normalizedSessionId = sessionId && sessionId !== "external" ? sessionId : undefined;
+  const history = getSessionHistory(normalizedSessionId);
+  const contents: Content[] = [...history, { role: "user", parts: [{ text: query }] }];
 
   const candidateModels = [
     config.geminiModel,
@@ -54,19 +261,27 @@ export async function askHairConsultant(query: string): Promise<string> {
     try {
       const response = await client.models.generateContent({
         model: modelName,
-        contents: query,
+        contents,
         config: {
-          systemInstruction: HAIR_CONSULTANT_SYSTEM_INSTRUCTION,
-          temperature: 0.65,
+          systemInstruction: buildSystemInstruction(),
+          temperature: 0.55,
+          responseMimeType: "application/json",
+          responseSchema: RESPONSE_SCHEMA,
         },
       });
 
-      const reply = response.text;
-      if (!reply || reply.trim().length === 0) {
-        return "Xin lỗi bạn, mình chưa rõ ý câu hỏi này lắm. Bạn mô tả giúp mình tình trạng tóc hiện tại hoặc sản phẩm bạn đang tìm nhé!";
+      const rawText = response.text;
+      if (!rawText || rawText.trim().length === 0) {
+        return makeTextOnlyReply("Dạ chị cho em hỏi mình đang gặp tình trạng bạc tóc hay rụng nhiều ạ?");
       }
 
-      return reply.trim();
+      const { reply, historySummary } = parseAiOutput(rawText);
+      if (reply.steps.length === 0) {
+        return makeTextOnlyReply("Dạ chị cho em hỏi mình đang gặp tình trạng bạc tóc hay rụng nhiều ạ?");
+      }
+
+      appendSessionHistory(normalizedSessionId, query, historySummary || reply.combinedText);
+      return reply;
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);
       const shouldFallback =
@@ -88,17 +303,17 @@ export async function askHairConsultant(query: string): Promise<string> {
       console.error("❌ [Gemini Error]:", error);
 
       if (msg.includes("RESOURCE_EXHAUSTED") || msg.includes("429")) {
-        return "⏳ Hiện tại lượng tin nhắn tư vấn đang hơi đông, bạn vui lòng đợi 1-2 phút rồi nhắn lại giúp mình nhé!";
+        return makeTextOnlyReply("Dạ hiện tin nhắn bên em đang hơi đông, chị đợi giúp em 1-2 phút rồi nhắn lại nhé ạ!");
       }
 
       if (msg.includes("API_KEY_INVALID") || msg.includes("401")) {
-        return "⚠️ GEMINI_API_KEY không hợp lệ hoặc đã hết hạn. Vui lòng kiểm tra lại cấu hình trên máy chủ!";
+        return makeTextOnlyReply("⚠️ GEMINI_API_KEY không hợp lệ hoặc đã hết hạn. Vui lòng kiểm tra lại cấu hình trên máy chủ!");
       }
 
-      return "Cảm ơn bạn đã nhắn tin. Hệ thống đang gặp chút gián đoạn kết nối, bạn thử nhắn lại sau ít phút nhé!";
+      return makeTextOnlyReply("Dạ mạng bên em đang hơi chập chờn chút, chị nhắn lại giúp em sau ít phút nhé ạ!");
     }
   }
 
-  return "Xin lỗi bạn, hệ thống đang gặp chút gián đoạn kết nối. Bạn thử nhắn lại sau ít phút nhé!";
+  return makeTextOnlyReply("Dạ mạng bên em đang hơi chập chờn chút, chị nhắn lại giúp em sau ít phút nhé ạ!");
 }
 

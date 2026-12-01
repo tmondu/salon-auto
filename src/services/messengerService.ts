@@ -1,4 +1,5 @@
 import { config } from "../config";
+import type { ReplyStep } from "../ai";
 
 const MESSENGER_LIMIT = 1900;
 
@@ -125,6 +126,51 @@ export async function sendTextMessage(psid: string, text: string): Promise<void>
     if (!ok) {
       console.error(`❌ [Messenger API] Gửi tin nhắn thất bại tới PSID: ${psid}`);
       break;
+    }
+  }
+}
+
+/**
+ * Gửi ảnh từ URL công khai (Cloudflare R2) tới khách hàng qua PSID
+ */
+export async function sendImageMessage(psid: string, imageUrl: string): Promise<boolean> {
+  const trimmedUrl = imageUrl.trim();
+  if (!trimmedUrl) {
+    return false;
+  }
+
+  return callSendApi({
+    recipient: { id: psid },
+    messaging_type: "RESPONSE",
+    message: {
+      attachment: {
+        type: "image",
+        payload: {
+          url: trimmedUrl,
+          is_reusable: true,
+        },
+      },
+    },
+  });
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Gửi lần lượt các bước tin nhắn chữ và ảnh theo đúng thứ tự kịch bản
+ */
+export async function sendReplySteps(psid: string, steps: ReplyStep[]): Promise<void> {
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i];
+    if (step.type === "image") {
+      await sendImageMessage(psid, step.url);
+    } else {
+      await sendTextMessage(psid, step.text);
+    }
+    if (i < steps.length - 1) {
+      await delay(350);
     }
   }
 }

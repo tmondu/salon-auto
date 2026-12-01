@@ -124,18 +124,20 @@ export function createApp(): express.Express {
         return;
       }
 
-      const senderId = typeof body.sender_id === "string" ? body.sender_id : "external";
+      const rawSender = body.sender_id ?? body.user_id ?? body.psid ?? body.contact_id ?? "external";
+      const senderId =
+        typeof rawSender === "string" || typeof rawSender === "number" ? String(rawSender).trim() || "external" : "external";
       console.log(`🌐 [/api/reply] Từ: ${senderId} | Nội dung: "${userMessage}"`);
 
-      const rawReply = await askHairConsultant(userMessage);
-      const chunks = splitMessage(rawReply, 1100);
-      const reply = chunks[0] || rawReply.slice(0, 1100);
+      const result = await askHairConsultant(userMessage, senderId);
+      const chunks = splitMessage(result.combinedText, 1100);
+      const reply = chunks[0] || result.combinedText.slice(0, 1100);
 
       if (req.query.format === "dynamic") {
         res.status(200).json({
           version: "v2",
           content: {
-            messages: chunks.map((text) => ({ type: "text", text })),
+            messages: result.steps,
           },
         });
         return;
@@ -144,6 +146,16 @@ export function createApp(): express.Express {
       res.status(200).json({
         reply,
         chunks,
+        texts: result.textMessages,
+        images: result.imageUrls,
+        text_1: result.textMessages[0] || "",
+        text_2: result.textMessages[1] || "",
+        text_3: result.textMessages[2] || "",
+        text_4: result.textMessages[3] || "",
+        image_1: result.imageUrls[0] || "",
+        image_2: result.imageUrls[1] || "",
+        image_3: result.imageUrls[2] || "",
+        messages: result.steps,
       });
     } catch (error) {
       console.error("❌ [/api/reply] Lỗi xử lý:", error);

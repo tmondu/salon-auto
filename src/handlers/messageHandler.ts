@@ -1,6 +1,6 @@
 import { config } from "../config";
 import { askHairConsultant } from "../ai";
-import { sendTextMessage, sendTyping } from "../services/messengerService";
+import { sendReplySteps, sendTextMessage, sendTyping } from "../services/messengerService";
 
 export interface WebhookMessagingEvent {
   sender?: { id?: string };
@@ -22,12 +22,8 @@ const userCooldowns = new Map<string, number>();
 
 function getHelpMessage(): string {
   return (
-    `✨ Chào bạn! Mình là ${config.botName}.\n\n` +
-    `Bạn có thể nhắn trực tiếp tình trạng tóc hoặc nhu cầu để mình tư vấn sản phẩm phù hợp (VD: tóc khô xơ sau tẩy nhuộm, tóc dầu nhanh bết, rụng tóc, giữ nếp tóc uốn...).\n\n` +
-    `Các lệnh hỗ trợ nhanh (tùy chọn):\n` +
-    `• /tuvan [tình trạng tóc]: Tư vấn routine & sản phẩm phù hợp\n` +
-    `• /sanpham [tên/loại sản phẩm]: Giải thích công dụng & cách dùng\n` +
-    `• /help: Xem hướng dẫn`
+    `Dạ em chào chị, bên em là ${config.botName}.\n` +
+    `Chị nhắn tình trạng tóc hiện tại (bạc tóc, rụng nhiều...) để em tư vấn chi tiết cho mình nhé ạ.`
   );
 }
 
@@ -88,7 +84,7 @@ export async function handleMessagingEvent(event: WebhookMessagingEvent): Promis
       (w) => lowerClean === w || lowerClean.startsWith(w + " ")
     );
     if (isCasual && cleanQuery.length < 25 && !matchedPrefix) {
-      await sendTextMessage(psid, "Dạ không có gì ạ! Bạn cần tư vấn thêm về tóc hay sản phẩm chăm sóc tóc cứ nhắn mình nhé.");
+      await sendTextMessage(psid, "Dạ không có gì đâu chị! Có gì cần hỏi thêm chị cứ nhắn em nhé ạ.");
       return;
     }
 
@@ -108,24 +104,21 @@ export async function handleMessagingEvent(event: WebhookMessagingEvent): Promis
 
     // Nếu gõ lệnh (/tuvan, /sanpham) nhưng chưa kèm nội dung
     if (cleanQuery.length === 0) {
-      await sendTextMessage(
-        psid,
-        "Bạn mô tả giúp mình tình trạng tóc hiện tại (khô xơ, dầu, rụng, tẩy/nhuộm...) hoặc loại sản phẩm bạn đang tìm để mình tư vấn chi tiết nhé!"
-      );
+      await sendTextMessage(psid, "Dạ em chào chị, mình bị bạc tóc hay rụng nhiều ạ");
       return;
     }
 
     // 7. Tinh chỉnh prompt theo lệnh chuyên biệt (nếu có)
     let fullPrompt = cleanQuery;
     if (matchedPrefix === "/tuvan") {
-      fullPrompt = `Khách hàng nhờ tư vấn tình trạng tóc & sản phẩm phù hợp: "${cleanQuery}". Hãy phân tích nhanh và gợi ý sản phẩm/thành phần kèm cách dùng.`;
+      fullPrompt = `Khách hàng nhờ tư vấn: "${cleanQuery}"`;
     } else if (matchedPrefix === "/sanpham") {
-      fullPrompt = `Khách hàng hỏi về sản phẩm chăm sóc tóc: "${cleanQuery}". Hãy giải thích công dụng, đối tượng chất tóc phù hợp và cách sử dụng hiệu quả.`;
+      fullPrompt = `Khách hàng hỏi về sản phẩm cốt thảo dược: "${cleanQuery}"`;
     }
 
-    // 8. Gọi Gemini AI & gửi phản hồi (tự động cắt <= 1900 ký tự)
-    const aiResponse = await askHairConsultant(fullPrompt);
-    await sendTextMessage(psid, aiResponse);
+    // 8. Gọi Gemini AI (giữ ngữ cảnh theo PSID) & gửi lần lượt chữ + ảnh
+    const aiResponse = await askHairConsultant(fullPrompt, psid);
+    await sendReplySteps(psid, aiResponse.steps);
   } catch (error) {
     console.error("❌ [MessageHandler] Lỗi khi xử lý sự kiện Messenger:", error);
   }

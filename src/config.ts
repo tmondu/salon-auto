@@ -16,16 +16,36 @@ export interface BotConfig {
   autoReplyAllInbox: boolean;
   cooldownMs: number;
   simulateTyping: boolean;
+  r2MotherImages: string[];
+  r2FeedbackImages: string[];
+  productExtraInfo: string;
+  sessionTtlMs: number;
 }
 
-const rawPrefixes = process.env.BOT_PREFIXES ?? "";
-const prefixes = rawPrefixes
-  .split(",")
-  .map((p) => p.trim().toLowerCase())
-  .filter((p) => p.length > 0);
+function parseCsvList(raw: string | undefined, lowerCase = false): string[] {
+  return (raw ?? "")
+    .split(",")
+    .map((item) => (lowerCase ? item.trim().toLowerCase() : item.trim()))
+    .filter((item) => item.length > 0);
+}
+
+const DEFAULT_MOTHER_IMAGES = [
+  "https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/before-after.jpg",
+  "https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/ingredient.jpg",
+];
+const DEFAULT_FEEDBACK_IMAGES = [
+  "https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/feedback.jpg",
+];
+
+const prefixes = parseCsvList(process.env.BOT_PREFIXES, true);
+const envMotherImages = parseCsvList(process.env.R2_MOTHER_IMAGES);
+const envFeedbackImages = parseCsvList(process.env.R2_FEEDBACK_IMAGES);
+const r2MotherImages = envMotherImages.length > 0 ? envMotherImages : DEFAULT_MOTHER_IMAGES;
+const r2FeedbackImages = envFeedbackImages.length > 0 ? envFeedbackImages : DEFAULT_FEEDBACK_IMAGES;
 
 const parsedPort = parseInt(process.env.PORT || "3000", 10);
 const parsedCooldown = parseInt(process.env.COOLDOWN_MS || "5000", 10);
+const parsedSessionTtl = parseInt(process.env.SESSION_TTL_MS || "21600000", 10);
 
 export const config: BotConfig = {
   port: Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 3000,
@@ -35,25 +55,35 @@ export const config: BotConfig = {
   fbVerifyToken: process.env.FB_VERIFY_TOKEN || "",
   fbAppSecret: process.env.FB_APP_SECRET || "",
   fbGraphApiVersion: process.env.FB_GRAPH_API_VERSION || "v21.0",
-  botName: process.env.BOT_NAME || "Tư Vấn Sản Phẩm Tóc",
+  botName: process.env.BOT_NAME || "Cốt Thảo Dược Phủ Bạc & Kích Mọc Tóc",
   prefixes,
   autoReplyAllInbox: process.env.AUTO_REPLY_ALL_INBOX !== "false",
   cooldownMs: Number.isFinite(parsedCooldown) && parsedCooldown >= 0 ? parsedCooldown : 5000,
   simulateTyping: process.env.SIMULATE_TYPING !== "false",
+  r2MotherImages,
+  r2FeedbackImages,
+  productExtraInfo: (process.env.PRODUCT_EXTRA_INFO || "").trim(),
+  sessionTtlMs: Number.isFinite(parsedSessionTtl) && parsedSessionTtl > 0 ? parsedSessionTtl : 21600000,
 };
 
 export function validateConfig(): void {
   if (!config.geminiApiKey || config.geminiApiKey === "your_gemini_api_key_here") {
     console.warn("⚠️  [Config] Chưa cấu hình GEMINI_API_KEY. Chức năng tư vấn AI sẽ không hoạt động.");
   }
+  if (config.r2MotherImages.length === 0) {
+    console.warn("⚠️  [Config] Chưa cấu hình R2_MOTHER_IMAGES. Bot sẽ chỉ gửi chữ, bỏ qua 2 ảnh mẹ dùng 7 ngày.");
+  }
+  if (config.r2FeedbackImages.length === 0) {
+    console.warn("⚠️  [Config] Chưa cấu hình R2_FEEDBACK_IMAGES. Bot sẽ chỉ gửi chữ, bỏ qua ảnh feedback.");
+  }
   if (!config.fbPageAccessToken || config.fbPageAccessToken === "your_page_access_token_here") {
-    console.warn("⚠️  [Config] Chưa cấu hình FB_PAGE_ACCESS_TOKEN. Bot sẽ không gửi được tin nhắn qua Messenger.");
+    console.warn("ℹ️  [Config] Chưa cấu hình FB_PAGE_ACCESS_TOKEN (bỏ qua nếu chỉ chạy qua Botcake /api/reply).");
   }
   if (!config.fbVerifyToken) {
-    console.warn("⚠️  [Config] Chưa cấu hình FB_VERIFY_TOKEN. Meta Webhook verification (GET /webhook) sẽ thất bại.");
+    console.warn("ℹ️  [Config] Chưa cấu hình FB_VERIFY_TOKEN (bỏ qua nếu chỉ chạy qua Botcake /api/reply).");
   }
   if (!config.fbAppSecret || config.fbAppSecret === "your_app_secret_here") {
-    console.warn("⚠️  [Config] Chưa cấu hình FB_APP_SECRET. Chữ ký X-Hub-Signature-256 sẽ không được xác thực (chỉ nên bỏ qua khi test local).");
+    console.warn("ℹ️  [Config] Chưa cấu hình FB_APP_SECRET (bỏ qua nếu chỉ chạy qua Botcake /api/reply).");
   }
 }
 

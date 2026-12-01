@@ -1,0 +1,102 @@
+====================================================================
+HƯỚNG DẪN KẾT NỐI FANPAGE VỚI BOTCAKE (KHÔNG CẦN XÁC MINH DOANH NGHIỆP)
+Dùng cho: salon-auto / fanpage-auto trên Railway
+====================================================================
+
+1. CHUẨN BỊ SERVER TRÊN RAILWAY
+--------------------------------------------------------------------
+1) Deploy mã nguồn (salon-auto hoặc fanpage-auto) lên Railway.
+2) Khai báo biến môi trường GEMINI_API_KEY, GEMINI_MODEL... trong tab
+   Variables của Railway.
+3) Vào Settings -> Networking -> Generate Domain để lấy link dạng:
+   https://<ten-app>.up.railway.app
+   Endpoint API dùng cho Botcake sẽ là:
+   https://<ten-app>.up.railway.app/api/reply
+
+
+2. KẾT NỐI FANPAGE VÀO BOTCAKE (MIỄN PHÍ 500K TIN/THÁNG)
+--------------------------------------------------------------------
+1) Truy cập https://botcake.io và đăng nhập bằng tài khoản Facebook
+   đang làm Quản trị viên (Admin) của Fanpage.
+   - Lưu ý: khi hộp thoại Facebook hỏi quyền, bấm "Chỉnh sửa quyền
+     truy cập (Edit access)" -> tick chọn Fanpage cần chạy bot ->
+     Tiếp tục.
+   - Nếu lỡ bỏ qua bước chọn Page: vào Facebook cá nhân -> Cài đặt
+     -> Tích hợp kinh doanh (hoặc Ứng dụng và trang web) -> Gỡ
+     Botcake/Pancake rồi đăng nhập lại trên botcake.io.
+2) Chọn mục "Messenger" -> kích hoạt Fanpage cần chạy bot.
+
+
+3. TẠO CUSTOM FIELD "ai_reply"
+--------------------------------------------------------------------
+1) Ở menu bên trái Botcake, vào: Cấu hình.
+2) Kéo xuống phần CUSTOM FIELD -> chọn "User Field" -> bấm "Thêm mới".
+3) Nhập:
+   - Tên: ai_reply
+   - Kiểu dữ liệu: Chuỗi ký tự
+   -> Bấm "Xác nhận".
+
+
+4. CẤU HÌNH LUỒNG "TIN NHẮN MẶC ĐỊNH" (TRẢ LỜI MỌI TIN NHẮN)
+--------------------------------------------------------------------
+1) Ở menu bên trái, vào: Automation -> Tin nhắn mặc định -> bấm
+   nút "Chỉnh sửa" (góc trên bên phải).
+
+2) Cấu hình "Nội dung #1" (Gọi API lấy câu trả lời):
+   - Trong "Thêm một nội dung" -> bấm "Nhiều hơn" -> TOOLS -> chọn
+     "JSON API (Gửi yêu cầu API)".
+   - Request:
+     + Method: POST
+     + URL: https://<ten-app>.up.railway.app/api/reply
+   - Tab "Headers":
+     + Key: Content-Type   |   Value: application/json
+   - Tab "Body" (Request Body):
+     {
+       "message": "{{last_text_input}}"
+     }
+     (Mẹo: đặt con trỏ vào giữa 2 dấu "" và gõ "{{" để chọn đúng
+      biến "Tin nhắn cuối cùng của khách" trong gợi ý của Botcake).
+   - Khung "Save Respond" (góc dưới bên phải):
+     + JSON path: reply
+     + Lưu vào custom field: ai_reply
+   - Bấm "Xong".
+   - Lưu ý: Xóa bỏ ô Văn bản rỗng nếu có trong Nội dung #1 (để Nội
+     dung #1 chỉ chứa duy nhất khối xanh "Request Added").
+
+3) Tạo "Nội dung #2" (Gửi câu trả lời ra Messenger):
+   - Ở cột bên trái, bấm "Tạo bước tiếp theo (+)" -> "Tin nhắn mới"
+     (Botcake sẽ tạo ra "Nội dung #2").
+   - Bấm vào "Nội dung #2", thêm khối "Văn bản":
+     + Gõ "{{" và chọn biến "ai_reply".
+
+4) Nối "Nội dung #1" sang "Nội dung #2":
+   - Bấm lại vào "Nội dung #1".
+   - Kéo xuống đáy thẻ "Nội dung #1", bấm "Chọn bước tiếp theo" ->
+     chọn "Nội dung #2".
+   - Bấm nút "Cập nhật" (màu tím ở góc trên bên phải).
+
+
+5. BẬT KÍCH HOẠT & CHẾ ĐỘ TRẢ LỜI LIÊN TỤC
+--------------------------------------------------------------------
+1) Quay ra màn hình chính của Automation -> Tin nhắn mặc định.
+2) Gạt công tắc "Kích hoạt" sang màu xanh (BẬT).
+3) Bấm vào dòng "Gửi 1 lần trong 24 giờ" ngay bên cạnh nút Kích hoạt
+   -> đổi thành "Gửi không giới hạn" (để khách hỏi nhiều câu liên
+   tiếp bot đều trả lời).
+
+
+6. KIỂM TRA & XỬ LÝ LỖI THƯỜNG GẶP
+--------------------------------------------------------------------
+- Kiểm tra lỗi: Vào Cấu hình -> Nhật ký hệ thống -> Lịch sử lỗi.
+- Nếu gặp lỗi "(#100) Message cannot be empty":
+  + Kiểm tra Save Respond phải điền "reply" (không dùng "$.reply").
+  + Khối Văn bản {{ai_reply}} bắt buộc phải nằm ở "Nội dung #2"
+    (nối sau "Nội dung #1"), không để chung trong "Nội dung #1".
+  + Đảm bảo câu trả lời API không vượt quá giới hạn 1.200 ký tự của
+    ô Văn bản trên Botcake (code đã giới hạn <= 1.100 ký tự).
+- Nếu bị trả lời 2 lần cho cùng 1 tin nhắn:
+  + Vào Meta for Developers (nếu trước đó có test App riêng) ->
+    bấm biểu tượng thùng rác gỡ Fanpage khỏi App Meta để chỉ chạy
+    qua Botcake.
+====================================================================
+

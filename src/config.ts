@@ -20,6 +20,7 @@ export interface BotConfig {
   r2FeedbackImages: string[];
   productExtraInfo: string;
   sessionTtlMs: number;
+  handoffTtlMs: number;
   replyStepDelayMs: number;
 }
 
@@ -33,6 +34,7 @@ function parseCsvList(raw: string | undefined, lowerCase = false): string[] {
 const DEFAULT_MOTHER_IMAGES = [
   "https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/before-after.jpg",
   "https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/ingredient.jpg",
+  "https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/before-after_2.jpg",
 ];
 const DEFAULT_FEEDBACK_IMAGES = [
   "https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/feedback.jpg",
@@ -47,6 +49,7 @@ const r2FeedbackImages = envFeedbackImages.length > 0 ? envFeedbackImages : DEFA
 const parsedPort = parseInt(process.env.PORT || "3000", 10);
 const parsedCooldown = parseInt(process.env.COOLDOWN_MS || "5000", 10);
 const parsedSessionTtl = parseInt(process.env.SESSION_TTL_MS || "21600000", 10);
+const parsedHandoffTtl = parseInt(process.env.HANDOFF_TTL_MS || "86400000", 10);
 const parsedStepDelay = parseInt(process.env.REPLY_STEP_DELAY_MS || "2000", 10);
 
 export const config: BotConfig = {
@@ -66,6 +69,7 @@ export const config: BotConfig = {
   r2FeedbackImages,
   productExtraInfo: (process.env.PRODUCT_EXTRA_INFO || "").trim(),
   sessionTtlMs: Number.isFinite(parsedSessionTtl) && parsedSessionTtl > 0 ? parsedSessionTtl : 21600000,
+  handoffTtlMs: Number.isFinite(parsedHandoffTtl) && parsedHandoffTtl > 0 ? parsedHandoffTtl : 86400000,
   replyStepDelayMs: Number.isFinite(parsedStepDelay) && parsedStepDelay >= 0 ? parsedStepDelay : 2000,
 };
 

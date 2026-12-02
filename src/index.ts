@@ -153,10 +153,14 @@ export function createApp(): express.Express {
         text_3: result.textMessages[2] || "",
         mother_image_1: result.motherImageUrls[0] || "",
         mother_image_2: result.motherImageUrls[1] || "",
+        mother_image_3: result.motherImageUrls[2] || "",
         feedback_image_1: result.feedbackImageUrls[0] || "",
         image_1: result.imageUrls[0] || "",
         image_2: result.imageUrls[1] || "",
         image_3: result.imageUrls[2] || "",
+        image_4: result.imageUrls[3] || "",
+        handed_off: result.handedOff,
+        stop_bot: result.handedOff ? "true" : "false",
         messages: result.steps,
       });
     } catch (error) {

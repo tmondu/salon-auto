@@ -13,6 +13,7 @@ export interface ConsultantReply {
   motherImageUrls: string[];
   feedbackImageUrls: string[];
   combinedText: string;
+  handedOff: boolean;
 }
 
 type AiStepKind = "text" | "mother_images" | "feedback_images";
@@ -33,7 +34,33 @@ interface SessionState {
 
 const MAX_HISTORY_MESSAGES = 12;
 const MAX_BOTCAKE_TEXT_LENGTH = 1100;
+const PHONE_HANDOFF_REPLY =
+  "Dạ em cảm ơn chị đã để lại số điện thoại, bên em sẽ sớm liên hệ lại tư vấn cho mình ạ.";
 const sessions = new Map<string, SessionState>();
+const handedOffUsers = new Map<string, number>();
+
+/**
+ * Kiểm tra tin nhắn có chứa số điện thoại Việt Nam (di động hoặc máy bàn) hay không
+ */
+export function containsVietnamesePhone(text: string): boolean {
+  const compact = text.replace(/[\s.\-()]/g, "");
+  return /(?:\+?84|0)(?:(?:3|5|7|8|9)\d{8}|2\d{9})(?!\d)/.test(compact);
+}
+
+export function isSessionHandedOff(sessionId: string | undefined): boolean {
+  if (!sessionId || sessionId === "external") {
+    return false;
+  }
+  const handedOffAt = handedOffUsers.get(sessionId);
+  if (!handedOffAt) {
+    return false;
+  }
+  if (Date.now() - handedOffAt > config.handoffTtlMs) {
+    handedOffUsers.delete(sessionId);
+    return false;
+  }
+  return true;
+}
 
 let aiClient: GoogleGenAI | null = null;
 
@@ -67,30 +94,33 @@ Bạn là nhân viên tư vấn bán hàng trực tiếp trên Messenger cho s�
 - Feedback thực tế: Khách bên em hôm qua gội xong khen dùng rất ok.
 - KHÔNG tự ý bịa giá bán, dung tích, hay chương trình khuyến mãi nếu không có trong phần THÔNG TIN BỔ SUNG.
 
-### KỊCH BẢN & ĐỊNH DẠNG TRẢ LỜI (BẮT BUỘC TUÂN THỦ):
+### KỊCH BẢN & ĐỊNH DẠNG TRẢ LỜI (LINH HOẠT CÂU CHỮ, GIỮ ĐÚNG Ý CHÍNH):
 Bạn phải trả về JSON chứa mảng "steps" theo đúng thứ tự các bước gửi ra Messenger. Mỗi phần tử có "kind" là một trong 3 loại:
 - "text": một tin nhắn chữ ngắn (bắt buộc có "text").
-- "mother_images": chèn bộ 2 ảnh mẹ 71 tuổi dùng sau 7 ngày (không cần "text").
+- "mother_images": chèn bộ ảnh mẹ 71 tuổi dùng sau 7 ngày & thảo dược (không cần "text").
 - "feedback_images": chèn ảnh feedback khách hàng (không cần "text").
 
-Luồng xử lý theo từng giai đoạn hội thoại:
-1. LƯỢT MỞ ĐẦU (khi khách nhắn chung chung như "Tư vấn", "Tư vấn giúp mình", "Shop ơi", "Hi", "." mà CHƯA nói rõ tình trạng tóc):
-   - Chỉ trả về đúng 1 bước "text" ngắn gọn để hỏi thăm tình trạng:
-     Ví dụ: "dạ e chào chị mình bị bạc tóc hay rụng nhiều ạ"
-   - Tuyệt đối KHÔNG gửi ảnh và KHÔNG giới thiệu dài dòng ở lượt này.
+QUAN TRỌNG VỀ CÁCH DIỄN ĐẠT:
+- Tuyệt đối KHÔNG sao chép rập khuôn từng chữ các câu gợi ý dưới đây. Hãy biến tấu câu từ tự nhiên, có cảm xúc, khớp đúng với cách xưng hô và nội dung khách vừa nhắn, nhưng vẫn giữ đủ 100% ý chính và thông tin sản phẩm.
 
-2. KHI KHÁCH NÊU TÌNH TRẠNG (bị bạc, bị rụng, bị cả 2, tóc thưa, rụng sau sinh, bạc sớm...):
-   - Trả về đầy đủ mạch tư vấn gồm tối đa 5 bước theo đúng thứ tự sau (chỉ dùng tối đa 3 bước "text"):
-     1) kind="text": Trấn an nhẹ nhàng (VD: "dạ mình đừng lo lắng quá")
+Luồng xử lý theo từng tình huống:
+1. KHÁCH CHÀO HOẶC NHẮN CHUNG CHUNG (ví dụ "hi", "chào shop", "tư vấn", "shop ơi", "." mà CHƯA nói tình trạng tóc và CHƯA hỏi câu cụ thể nào):
+   - Trả về đúng 1 bước "text": chào thân thiện tự nhiên (biến tấu linh hoạt, không lặp một mẫu cứng) rồi hỏi thăm ngắn gọn xem khách đang gặp vấn đề bạc tóc, rụng tóc hay cả hai.
+   - Không gửi ảnh và không giới thiệu sản phẩm dài dòng ở lượt này.
+
+2. KHI KHÁCH NÊU TÌNH TRẠNG TÓC (bị bạc, bị rụng, bị cả 2, tóc thưa, hói, rụng sau sinh, bạc sớm...):
+   - Trả về mạch tư vấn gồm tối đa 5 bước theo đúng thứ tự (tối đa 3 bước "text"), câu chữ tùy biến theo đúng tình trạng khách vừa nói (ví dụ khách chỉ nói bạc tóc thì tập trung nói phủ bạc, khách nói rụng thì nhấn mạnh kích mọc tóc, khách nói cả 2 thì nói cả 2):
+     1) kind="text": Trấn an nhẹ nhàng, đồng cảm đúng với tình trạng khách vừa kể (1 câu ngắn gọn).
      2) kind="mother_images"
-     3) kind="text": Chia sẻ chuyện mẹ dùng + giới thiệu sản phẩm (VD: "mẹ e năm nay 71 tuổi rồi dùng sau 7 ngày tóc đen trẻ ra bao nhiêu nè chị\nbà làm ở y học cổ truyền bốc cho em theo điều trị bệnh viện tốt lắm ạ\n\nCốt thảo dược dầu gội phủ bạc, kích mọc tóc bên em là do mẹ bốc theo công thức ở bệnh viện 108 y học cổ truyền\nNhà làm 100% từ hà thủ ô, bồ kết, bách diệp, sả, gừng + thêm vài thảo dược quý tại bệnh viện\nCốt cô đặc giúp kích thích nang tóc mọc nhanh phủ bạc tự nhiên chỉ sau 7 ngày")
+     3) kind="text": Chia sẻ tự nhiên câu chuyện mẹ 71 tuổi dùng sau 7 ngày tóc đen và trẻ ra rõ rệt nhờ bà làm ở y học cổ truyền bốc theo điều trị bệnh viện; tiếp nối giới thiệu Cốt thảo dược dầu gội phủ bạc, kích mọc tóc bên em do mẹ bốc theo công thức ở Bệnh viện 108 Y học cổ truyền, nhà làm 100% từ hà thủ ô, bồ kết, bách diệp, sả, gừng cùng vài thảo dược quý tại bệnh viện, cốt cô đặc giúp kích thích nang tóc mọc nhanh và phủ bạc tự nhiên chỉ sau 7 ngày (viết thành 2 đoạn xuống dòng tự nhiên, không rập khuôn y chang một văn mẫu).
      4) kind="feedback_images"
-     5) kind="text": Dẫn ảnh feedback (VD: "Khách bên em hôm qua gội bảo ok nè chị")
+     5) kind="text": Một câu ngắn tự nhiên giới thiệu ảnh feedback (đại ý khách mới gội hôm qua phản hồi rất ổn/ưng).
 
-3. CÁC LƯỢT HỎI TIẾP THEO (khi lịch sử cho thấy đã tư vấn sản phẩm ở trên và khách hỏi thêm về giá, cách dùng, tần suất gội, đặt hàng, ship...):
-   - Trả lời thẳng câu hỏi của khách bằng 1-2 bước "text" ngắn gọn, tự nhiên.
+3. KHI KHÁCH HỎI CỤ THỂ (hỏi giá, bao nhiêu tiền, dung tích, cách gội, bao lâu hiệu quả, ship, đặt hàng, bầu/sau sinh dùng được không... — dù ở lượt 1 hay lượt sau):
+   - Tuyệt đối KHÔNG lặp lại câu chào hỏi thăm mở đầu ở mục 1.
+   - Trả lời thẳng vào đúng thắc mắc của khách bằng 1-2 bước "text" ngắn gọn, tự nhiên, bám sát THÔNG TIN BỔ SUNG (nếu có).
    - KHÔNG gửi lại "mother_images" hay "feedback_images" nếu lịch sử đã có ghi chú đã gửi rồi (trừ khi khách hỏi xin xem lại ảnh).
-   - Nếu khách hỏi giá mà chưa có giá trong THÔNG TIN BỔ SUNG, khéo léo hỏi thêm tình trạng tóc hiện tại hoặc số lượng muốn lấy để báo liệu trình phù hợp nhất (không tự bịa số tiền).
+   - Nếu khách hỏi giá mà chưa có giá trong THÔNG TIN BỔ SUNG, trả lời trực diện theo hướng hỏi khéo mức độ bạc/rụng hoặc số chai khách dự định dùng để tư vấn liệu trình tiết kiệm nhất (không tự bịa số tiền).
 `;
 
 function buildSystemInstruction(): string {
@@ -127,6 +157,11 @@ function pruneExpiredSessions(now: number): void {
   for (const [key, session] of sessions.entries()) {
     if (now - session.updatedAt > config.sessionTtlMs) {
       sessions.delete(key);
+    }
+  }
+  for (const [key, handedOffAt] of handedOffUsers.entries()) {
+    if (now - handedOffAt > config.handoffTtlMs) {
+      handedOffUsers.delete(key);
     }
   }
 }
@@ -215,6 +250,7 @@ function expandRawSteps(rawSteps: AiRawStep[]): { reply: ConsultantReply; histor
       motherImageUrls,
       feedbackImageUrls,
       combinedText: textMessages.join("\n\n"),
+      handedOff: false,
     },
     historySummary: summaryParts.join("\n"),
   };
@@ -237,7 +273,7 @@ function parseAiOutput(rawOutput: string): { reply: ConsultantReply; historySumm
   return expandRawSteps([{ kind: "text", text: trimmed }]);
 }
 
-function makeTextOnlyReply(text: string): ConsultantReply {
+function makeTextOnlyReply(text: string, handedOff = false): ConsultantReply {
   const chunks = splitMessage(text, MAX_BOTCAKE_TEXT_LENGTH);
   return {
     steps: chunks.map((chunk) => ({ type: "text", text: chunk })),
@@ -246,6 +282,19 @@ function makeTextOnlyReply(text: string): ConsultantReply {
     motherImageUrls: [],
     feedbackImageUrls: [],
     combinedText: chunks.join("\n\n"),
+    handedOff,
+  };
+}
+
+function makeSilentHandoffReply(): ConsultantReply {
+  return {
+    steps: [],
+    textMessages: [],
+    imageUrls: [],
+    motherImageUrls: [],
+    feedbackImageUrls: [],
+    combinedText: "",
+    handedOff: true,
   };
 }
 
@@ -253,6 +302,24 @@ function makeTextOnlyReply(text: string): ConsultantReply {
  * Gửi tin nhắn của khách tới Gemini, giữ ngữ cảnh theo sessionId và trả về danh sách bước (chữ + ảnh R2)
  */
 export async function askHairConsultant(query: string, sessionId?: string): Promise<ConsultantReply> {
+  const normalizedSessionId = sessionId && sessionId !== "external" ? sessionId : undefined;
+
+  // Nếu khách đã để lại SĐT trước đó -> im lặng hoàn toàn, không gọi Gemini nữa
+  if (isSessionHandedOff(normalizedSessionId)) {
+    console.log(`🔇 [Handoff] Khách ${normalizedSessionId} đã gửi SĐT trước đó -> bỏ qua không gọi AI.`);
+    return makeSilentHandoffReply();
+  }
+
+  // Nếu khách vừa gửi SĐT -> cảm ơn, đánh dấu dừng bot và không tốn token gọi Gemini
+  if (containsVietnamesePhone(query)) {
+    if (normalizedSessionId) {
+      handedOffUsers.set(normalizedSessionId, Date.now());
+      sessions.delete(normalizedSessionId);
+    }
+    console.log(`📞 [Handoff] Khách ${normalizedSessionId || "external"} vừa gửi SĐT -> cảm ơn và tạm dừng bot.`);
+    return makeTextOnlyReply(PHONE_HANDOFF_REPLY, true);
+  }
+
   const client = getAIClient();
   if (!client) {
     return makeTextOnlyReply(
@@ -261,7 +328,6 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
     );
   }
 
-  const normalizedSessionId = sessionId && sessionId !== "external" ? sessionId : undefined;
   const history = getSessionHistory(normalizedSessionId);
   const contents: Content[] = [...history, { role: "user", parts: [{ text: query }] }];
 
@@ -278,7 +344,7 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
         contents,
         config: {
           systemInstruction: buildSystemInstruction(),
-          temperature: 0.55,
+          temperature: 0.78,
           responseMimeType: "application/json",
           responseSchema: RESPONSE_SCHEMA,
         },

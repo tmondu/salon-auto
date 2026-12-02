@@ -9,7 +9,7 @@ Dùng cho: salon-auto / fanpage-auto trên Railway
 2) Khai báo biến môi trường trong tab Variables của Railway:
    - GEMINI_API_KEY=...
    - GEMINI_MODEL=gemini-3.5-flash-lite
-   - R2_MOTHER_IMAGES=https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/before-after.jpg,https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/ingredient.jpg
+   - R2_MOTHER_IMAGES=https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/before-after.jpg,https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/ingredient.jpg,https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/before-after_2.jpg
    - R2_FEEDBACK_IMAGES=https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/feedback.jpg
    - PRODUCT_EXTRA_INFO=(tùy chọn: điền giá bán, combo, chính sách ship...)
    Lưu ý: Link ảnh trên Cloudflare R2 phải bật Public access (HTTPS).
@@ -39,13 +39,14 @@ Dùng cho: salon-auto / fanpage-auto trên Railway
 --------------------------------------------------------------------
 1) Ở menu bên trái Botcake, vào: Cấu hình.
 2) Kéo xuống phần CUSTOM FIELD -> chọn "User Field" -> bấm "Thêm mới".
-3) Tạo 6 User Field sau (tất cả chọn Kiểu dữ liệu: Chuỗi ký tự):
-   - ai_text_1
-   - ai_img_1
-   - ai_img_2
-   - ai_text_2
-   - ai_img_fb
-   - ai_text_3
+3) Tạo 7 User Field sau (tất cả chọn Kiểu dữ liệu: Chuỗi ký tự):
+   - text_1
+   - img_1
+   - img_2
+   - img_3
+   - text_2
+   - img_fb
+   - text_3
 
 
 4. CẤU HÌNH LUỒNG "TIN NHẮN MẶC ĐỊNH" (GỬI TỪNG TIN CÁCH NHAU VÀI GIÂY)
@@ -67,19 +68,23 @@ Dùng cho: salon-auto / fanpage-auto trên Railway
        "message": "{{last_text_input}}"
      }
    - Khung "Save Respond" (góc dưới bên phải), bấm "+ JSON path" để map
-     đủ 6 dòng sau:
-     + text_1           -> ai_text_1
-     + mother_image_1   -> ai_img_1
-     + mother_image_2   -> ai_img_2
-     + text_2           -> ai_text_2
-     + feedback_image_1 -> ai_img_fb
-     + text_3           -> ai_text_3
+     đủ 7 dòng sau:
+     + text_1           -> text_1
+     + mother_image_1   -> img_1
+     + mother_image_2   -> img_2
+     + mother_image_3   -> img_3
+     + text_2           -> text_2
+     + feedback_image_1 -> img_fb
+     + text_3           -> text_3
    - Bấm "Xong", xóa ô Văn bản rỗng nếu có trong Nội dung #1.
 
 3) Tạo các bước gửi từng tin cách nhau 2-3 giây:
-   - Bước tiếp theo sau "Nội dung #1" -> tạo "Nội dung #2":
-     + Thêm khối Văn bản: {{ai_text_1}} (tin đầu luôn có chữ).
-   - Nối sau "Nội dung #2" là chuỗi Điều kiện (Condition) + Trì hoãn (Delay):
+   - Sau "Nội dung #1" -> tạo "Smart Delay" 2-3 giây (để Botcake kịp lưu biến).
+   - Tiếp theo đặt Điều kiện kiểm tra text_1 "có giá trị bất kì":
+     + Nếu ĐÚNG -> sang "Nội dung #2" gửi Văn bản {{text_1}}.
+     + Nếu SAI -> dừng luôn (xảy ra khi khách đã gửi SĐT từ trước, bot im lặng
+       và không tốn token Gemini).
+   - Nối sau "Nội dung #2" là chuỗi Điều kiện (Condition) + Smart Delay:
      + Điều kiện 1: Kiểm tra ai_img_1 "Có giá trị / Khác rỗng"
        * Nếu ĐÚNG -> sang khối gửi ảnh:
          [Trì hoãn 2 giây] -> Hình ảnh {{ai_img_1}}

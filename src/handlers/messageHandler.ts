@@ -1,5 +1,5 @@
 import { config } from "../config";
-import { askHairConsultant } from "../ai";
+import { askHairConsultant, isSessionHandedOff } from "../ai";
 import { sendReplySteps, sendTextMessage, sendTyping } from "../services/messengerService";
 
 export interface WebhookMessagingEvent {
@@ -73,6 +73,11 @@ export async function handleMessagingEvent(event: WebhookMessagingEvent): Promis
       return;
     }
 
+    // Nếu khách đã để lại SĐT trước đó -> im lặng hoàn toàn, không phản hồi nữa
+    if (isSessionHandedOff(psid)) {
+      return;
+    }
+
     // 4. Xử lý các câu cảm ơn / xã giao ngắn (không gọi AI để tiết kiệm & tự nhiên)
     const casualKeywords = [
       "cảm ơn", "cam on", "thanks", "thank",
@@ -118,7 +123,9 @@ export async function handleMessagingEvent(event: WebhookMessagingEvent): Promis
 
     // 8. Gọi Gemini AI (giữ ngữ cảnh theo PSID) & gửi lần lượt chữ + ảnh
     const aiResponse = await askHairConsultant(fullPrompt, psid);
-    await sendReplySteps(psid, aiResponse.steps);
+    if (aiResponse.steps.length > 0) {
+      await sendReplySteps(psid, aiResponse.steps);
+    }
   } catch (error) {
     console.error("❌ [MessageHandler] Lỗi khi xử lý sự kiện Messenger:", error);
   }

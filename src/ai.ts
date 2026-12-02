@@ -29,6 +29,7 @@ interface AiRawResponse {
 
 interface SessionState {
   history: Content[];
+  pitched: boolean;
   updatedAt: number;
 }
 
@@ -166,41 +167,61 @@ function pruneExpiredSessions(now: number): void {
   }
 }
 
-function getSessionHistory(sessionId: string | undefined): Content[] {
+function getSessionState(sessionId: string | undefined): SessionState | undefined {
   if (!sessionId) {
-    return [];
+    return undefined;
   }
   const now = Date.now();
   pruneExpiredSessions(now);
-  const existing = sessions.get(sessionId);
-  return existing ? existing.history : [];
+  return sessions.get(sessionId);
 }
 
-function appendSessionHistory(sessionId: string | undefined, userText: string, modelSummary: string): void {
+function appendSessionHistory(
+  sessionId: string | undefined,
+  userText: string,
+  modelSummary: string,
+  pitchedThisTurn: boolean
+): void {
   if (!sessionId) {
     return;
   }
   const now = Date.now();
-  const prev = sessions.get(sessionId)?.history ?? [];
+  const prev = sessions.get(sessionId);
   const updated: Content[] = [
-    ...prev,
+    ...(prev?.history ?? []),
     { role: "user", parts: [{ text: userText }] },
     { role: "model", parts: [{ text: modelSummary }] },
   ].slice(-MAX_HISTORY_MESSAGES);
 
-  sessions.set(sessionId, { history: updated, updatedAt: now });
+  sessions.set(sessionId, {
+    history: updated,
+    pitched: Boolean(prev?.pitched) || pitchedThisTurn,
+    updatedAt: now,
+  });
 }
 
-function expandRawSteps(rawSteps: AiRawStep[]): { reply: ConsultantReply; historySummary: string } {
+function wantsToSeePhotosAgain(text: string): boolean {
+  return /(?:xem lại|gửi lại|cho xem|gửi thêm).*(?:ảnh|hình)/i.test(text);
+}
+
+function expandRawSteps(
+  rawSteps: AiRawStep[],
+  allowImages = true
+): { reply: ConsultantReply; historySummary: string; pitchedThisTurn: boolean } {
   const steps: ReplyStep[] = [];
   const textMessages: string[] = [];
   const imageUrls: string[] = [];
   const motherImageUrls: string[] = [];
   const feedbackImageUrls: string[] = [];
   const summaryParts: string[] = [];
+  let pitchedThisTurn = false;
 
   for (const raw of rawSteps) {
     if (raw.kind === "mother_images") {
+      if (!allowImages) {
+        continue;
+      }
+      pitchedThisTurn = true;
       for (const url of config.r2MotherImages) {
         steps.push({ type: "image", url });
         imageUrls.push(url);
@@ -213,6 +234,10 @@ function expandRawSteps(rawSteps: AiRawStep[]): { reply: ConsultantReply; histor
     }
 
     if (raw.kind === "feedback_images") {
+      if (!allowImages) {
+        continue;
+      }
+      pitchedThisTurn = true;
       for (const url of config.r2FeedbackImages) {
         steps.push({ type: "image", url });
         imageUrls.push(url);
@@ -253,15 +278,19 @@ function expandRawSteps(rawSteps: AiRawStep[]): { reply: ConsultantReply; histor
       handedOff: false,
     },
     historySummary: summaryParts.join("\n"),
+    pitchedThisTurn,
   };
 }
 
-function parseAiOutput(rawOutput: string): { reply: ConsultantReply; historySummary: string } {
+function parseAiOutput(
+  rawOutput: string,
+  allowImages = true
+): { reply: ConsultantReply; historySummary: string; pitchedThisTurn: boolean } {
   const trimmed = rawOutput.trim();
   try {
     const parsed = JSON.parse(trimmed) as AiRawResponse;
     if (Array.isArray(parsed?.steps) && parsed.steps.length > 0) {
-      const expanded = expandRawSteps(parsed.steps);
+      const expanded = expandRawSteps(parsed.steps, allowImages);
       if (expanded.reply.steps.length > 0) {
         return expanded;
       }
@@ -270,7 +299,7 @@ function parseAiOutput(rawOutput: string): { reply: ConsultantReply; historySumm
     // Fallback sang plain text nếu model trả không phải JSON hợp lệ
   }
 
-  return expandRawSteps([{ kind: "text", text: trimmed }]);
+  return expandRawSteps([{ kind: "text", text: trimmed }], allowImages);
 }
 
 function makeTextOnlyReply(text: string, handedOff = false): ConsultantReply {
@@ -328,8 +357,16 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
     );
   }
 
-  const history = getSessionHistory(normalizedSessionId);
-  const contents: Content[] = [...history, { role: "user", parts: [{ text: query }] }];
+  const sessionState = getSessionState(normalizedSessionId);
+  const history = sessionState?.history ?? [];
+  const alreadyPitched = Boolean(sessionState?.pitched);
+  const allowImages = !alreadyPitched || wantsToSeePhotosAgain(query);
+
+  const userTurnText = alreadyPitched
+    ? `${query}\n\n[Ghi chú hệ thống: Khách ĐÃ được giới thiệu sản phẩm Cốt thảo dược và xem ảnh trước đó rồi. Lượt này CHỈ trả lời 1 bước "text" ngắn gọn, tự nhiên để tư vấn tiếp theo đúng câu hỏi của khách; KHÔNG lặp lại bài giới thiệu mẹ 71 tuổi, KHÔNG liệt kê lại bảng thành phần và KHÔNG chèn lại ảnh.]`
+    : query;
+
+  const contents: Content[] = [...history, { role: "user", parts: [{ text: userTurnText }] }];
 
   const candidateModels = [
     config.geminiModel,
@@ -355,12 +392,12 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
         return makeTextOnlyReply("Dạ chị cho em hỏi mình đang gặp tình trạng bạc tóc hay rụng nhiều ạ?");
       }
 
-      const { reply, historySummary } = parseAiOutput(rawText);
+      const { reply, historySummary, pitchedThisTurn } = parseAiOutput(rawText, allowImages);
       if (reply.steps.length === 0) {
         return makeTextOnlyReply("Dạ chị cho em hỏi mình đang gặp tình trạng bạc tóc hay rụng nhiều ạ?");
       }
 
-      appendSessionHistory(normalizedSessionId, query, historySummary || reply.combinedText);
+      appendSessionHistory(normalizedSessionId, query, historySummary || reply.combinedText, pitchedThisTurn);
       return reply;
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);

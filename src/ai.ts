@@ -45,7 +45,7 @@ const handedOffUsers = new Map<string, number>();
  */
 export function containsVietnamesePhone(text: string): boolean {
   const compact = text.replace(/[\s.\-()]/g, "");
-  return /(?:\+?84|0)(?:(?:3|5|7|8|9)\d{8}|2\d{9})(?!\d)/.test(compact);
+  return /(?:\+?84|0)(?:(?:3|5|7|8|9)\d{8,10}|2\d{9,10})(?!\d)/.test(compact);
 }
 
 export function isSessionHandedOff(sessionId: string | undefined): boolean {
@@ -332,6 +332,12 @@ function makeSilentHandoffReply(): ConsultantReply {
  */
 export async function askHairConsultant(query: string, sessionId?: string): Promise<ConsultantReply> {
   const normalizedSessionId = sessionId && sessionId !== "external" ? sessionId : undefined;
+
+  // Tạm dừng toàn bộ bot qua biến môi trường BOT_PAUSED=true (0 tốn token AI)
+  if (config.botPaused) {
+    console.log(`⏸️  [Paused] BOT_PAUSED=true -> bỏ qua tin nhắn từ ${normalizedSessionId || "external"}.`);
+    return makeSilentHandoffReply();
+  }
 
   // Nếu khách đã để lại SĐT trước đó -> im lặng hoàn toàn, không gọi Gemini nữa
   if (isSessionHandedOff(normalizedSessionId)) {

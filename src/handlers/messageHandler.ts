@@ -73,6 +73,11 @@ export async function handleMessagingEvent(event: WebhookMessagingEvent): Promis
       return;
     }
 
+    // Tạm dừng toàn bộ bot khi bật BOT_PAUSED=true
+    if (config.botPaused) {
+      return;
+    }
+
     // Nếu khách đã để lại SĐT trước đó -> im lặng hoàn toàn, không phản hồi nữa
     if (isSessionHandedOff(psid)) {
       return;

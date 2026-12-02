@@ -12,6 +12,7 @@ export interface BotConfig {
   fbAppSecret: string;
   fbGraphApiVersion: string;
   botName: string;
+  botPaused: boolean;
   prefixes: string[];
   autoReplyAllInbox: boolean;
   cooldownMs: number;
@@ -61,6 +62,7 @@ export const config: BotConfig = {
   fbAppSecret: process.env.FB_APP_SECRET || "",
   fbGraphApiVersion: process.env.FB_GRAPH_API_VERSION || "v21.0",
   botName: process.env.BOT_NAME || "Cốt Thảo Dược Phủ Bạc & Kích Mọc Tóc",
+  botPaused: process.env.BOT_PAUSED === "true",
   prefixes,
   autoReplyAllInbox: process.env.AUTO_REPLY_ALL_INBOX !== "false",
   cooldownMs: Number.isFinite(parsedCooldown) && parsedCooldown >= 0 ? parsedCooldown : 5000,
@@ -74,6 +76,9 @@ export const config: BotConfig = {
 };
 
 export function validateConfig(): void {
+  if (config.botPaused) {
+    console.warn("⏸️  [Config] BOT_PAUSED=true — Bot đang ở chế độ tạm dừng, không trả lời và không gọi AI.");
+  }
   if (!config.geminiApiKey || config.geminiApiKey === "your_gemini_api_key_here") {
     console.warn("⚠️  [Config] Chưa cấu hình GEMINI_API_KEY. Chức năng tư vấn AI sẽ không hoạt động.");
   }

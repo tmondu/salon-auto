@@ -159,7 +159,7 @@ function delay(ms: number): Promise<void> {
 }
 
 /**
- * Gửi lần lượt các bước tin nhắn chữ và ảnh theo đúng thứ tự kịch bản
+ * Gửi lần lượt các bước tin nhắn chữ và ảnh theo đúng thứ tự kịch bản, có khoảng nghỉ tự nhiên
  */
 export async function sendReplySteps(psid: string, steps: ReplyStep[]): Promise<void> {
   for (let i = 0; i < steps.length; i++) {
@@ -167,10 +167,13 @@ export async function sendReplySteps(psid: string, steps: ReplyStep[]): Promise<
     if (step.type === "image") {
       await sendImageMessage(psid, step.url);
     } else {
+      if (i > 0) {
+        await sendTyping(psid, true);
+      }
       await sendTextMessage(psid, step.text);
     }
-    if (i < steps.length - 1) {
-      await delay(350);
+    if (i < steps.length - 1 && config.replyStepDelayMs > 0) {
+      await delay(config.replyStepDelayMs);
     }
   }
 }

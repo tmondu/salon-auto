@@ -10,6 +10,8 @@ export interface ConsultantReply {
   steps: ReplyStep[];
   textMessages: string[];
   imageUrls: string[];
+  motherImageUrls: string[];
+  feedbackImageUrls: string[];
   combinedText: string;
 }
 
@@ -78,13 +80,12 @@ Luồng xử lý theo từng giai đoạn hội thoại:
    - Tuyệt đối KHÔNG gửi ảnh và KHÔNG giới thiệu dài dòng ở lượt này.
 
 2. KHI KHÁCH NÊU TÌNH TRẠNG (bị bạc, bị rụng, bị cả 2, tóc thưa, rụng sau sinh, bạc sớm...):
-   - Trả về đầy đủ mạch tư vấn gồm 6 bước theo đúng thứ tự sau:
+   - Trả về đầy đủ mạch tư vấn gồm tối đa 5 bước theo đúng thứ tự sau (chỉ dùng tối đa 3 bước "text"):
      1) kind="text": Trấn an nhẹ nhàng (VD: "dạ mình đừng lo lắng quá")
      2) kind="mother_images"
-     3) kind="text": Chia sẻ chuyện mẹ dùng (VD: "mẹ e năm nay 71 tuổi rồi dùng sau 7 ngày tóc đen trẻ ra bao nhiêu nè chị\nbà làm ở y học cổ truyền bốc cho em theo điều trị bệnh viện tốt lắm ạ")
-     4) kind="text": Giới thiệu sản phẩm & thành phần (VD: "Cốt thảo dược dầu gội phủ bạc, kích mọc tóc bên em là do mẹ bốc theo công thức ở bệnh viện 108 y học cổ truyền\nNhà làm 100% từ hà thủ ô, bồ kết, bách diệp, sả, gừng + thêm vài thảo dược quý tại bệnh viện\nCốt cô đặc giúp kích thích nang tóc mọc nhanh phủ bạc tự nhiên chỉ sau 7 ngày")
-     5) kind="feedback_images"
-     6) kind="text": Dẫn ảnh feedback (VD: "Khách bên em hôm qua gội bảo ok nè chị")
+     3) kind="text": Chia sẻ chuyện mẹ dùng + giới thiệu sản phẩm (VD: "mẹ e năm nay 71 tuổi rồi dùng sau 7 ngày tóc đen trẻ ra bao nhiêu nè chị\nbà làm ở y học cổ truyền bốc cho em theo điều trị bệnh viện tốt lắm ạ\n\nCốt thảo dược dầu gội phủ bạc, kích mọc tóc bên em là do mẹ bốc theo công thức ở bệnh viện 108 y học cổ truyền\nNhà làm 100% từ hà thủ ô, bồ kết, bách diệp, sả, gừng + thêm vài thảo dược quý tại bệnh viện\nCốt cô đặc giúp kích thích nang tóc mọc nhanh phủ bạc tự nhiên chỉ sau 7 ngày")
+     4) kind="feedback_images"
+     5) kind="text": Dẫn ảnh feedback (VD: "Khách bên em hôm qua gội bảo ok nè chị")
 
 3. CÁC LƯỢT HỎI TIẾP THEO (khi lịch sử cho thấy đã tư vấn sản phẩm ở trên và khách hỏi thêm về giá, cách dùng, tần suất gội, đặt hàng, ship...):
    - Trả lời thẳng câu hỏi của khách bằng 1-2 bước "text" ngắn gọn, tự nhiên.
@@ -159,6 +160,8 @@ function expandRawSteps(rawSteps: AiRawStep[]): { reply: ConsultantReply; histor
   const steps: ReplyStep[] = [];
   const textMessages: string[] = [];
   const imageUrls: string[] = [];
+  const motherImageUrls: string[] = [];
+  const feedbackImageUrls: string[] = [];
   const summaryParts: string[] = [];
 
   for (const raw of rawSteps) {
@@ -166,6 +169,7 @@ function expandRawSteps(rawSteps: AiRawStep[]): { reply: ConsultantReply; histor
       for (const url of config.r2MotherImages) {
         steps.push({ type: "image", url });
         imageUrls.push(url);
+        motherImageUrls.push(url);
       }
       if (config.r2MotherImages.length > 0) {
         summaryParts.push("[Đã gửi bộ ảnh mẹ 71 tuổi dùng sau 7 ngày]");
@@ -177,6 +181,7 @@ function expandRawSteps(rawSteps: AiRawStep[]): { reply: ConsultantReply; histor
       for (const url of config.r2FeedbackImages) {
         steps.push({ type: "image", url });
         imageUrls.push(url);
+        feedbackImageUrls.push(url);
       }
       if (config.r2FeedbackImages.length > 0) {
         summaryParts.push("[Đã gửi ảnh feedback khách hàng]");
@@ -192,7 +197,12 @@ function expandRawSteps(rawSteps: AiRawStep[]): { reply: ConsultantReply; histor
     const chunks = splitMessage(cleaned, MAX_BOTCAKE_TEXT_LENGTH);
     for (const chunk of chunks) {
       steps.push({ type: "text", text: chunk });
-      textMessages.push(chunk);
+      if (textMessages.length < 3) {
+        textMessages.push(chunk);
+      } else {
+        const merged = `${textMessages[2]}\n\n${chunk}`;
+        textMessages[2] = merged.slice(0, MAX_BOTCAKE_TEXT_LENGTH);
+      }
     }
     summaryParts.push(cleaned);
   }
@@ -202,6 +212,8 @@ function expandRawSteps(rawSteps: AiRawStep[]): { reply: ConsultantReply; histor
       steps,
       textMessages,
       imageUrls,
+      motherImageUrls,
+      feedbackImageUrls,
       combinedText: textMessages.join("\n\n"),
     },
     historySummary: summaryParts.join("\n"),
@@ -229,8 +241,10 @@ function makeTextOnlyReply(text: string): ConsultantReply {
   const chunks = splitMessage(text, MAX_BOTCAKE_TEXT_LENGTH);
   return {
     steps: chunks.map((chunk) => ({ type: "text", text: chunk })),
-    textMessages: chunks,
+    textMessages: chunks.slice(0, 3),
     imageUrls: [],
+    motherImageUrls: [],
+    feedbackImageUrls: [],
     combinedText: chunks.join("\n\n"),
   };
 }

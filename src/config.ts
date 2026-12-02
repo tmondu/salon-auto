@@ -20,6 +20,7 @@ export interface BotConfig {
   r2FeedbackImages: string[];
   productExtraInfo: string;
   sessionTtlMs: number;
+  replyStepDelayMs: number;
 }
 
 function parseCsvList(raw: string | undefined, lowerCase = false): string[] {
@@ -46,6 +47,7 @@ const r2FeedbackImages = envFeedbackImages.length > 0 ? envFeedbackImages : DEFA
 const parsedPort = parseInt(process.env.PORT || "3000", 10);
 const parsedCooldown = parseInt(process.env.COOLDOWN_MS || "5000", 10);
 const parsedSessionTtl = parseInt(process.env.SESSION_TTL_MS || "21600000", 10);
+const parsedStepDelay = parseInt(process.env.REPLY_STEP_DELAY_MS || "2000", 10);
 
 export const config: BotConfig = {
   port: Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 3000,
@@ -64,6 +66,7 @@ export const config: BotConfig = {
   r2FeedbackImages,
   productExtraInfo: (process.env.PRODUCT_EXTRA_INFO || "").trim(),
   sessionTtlMs: Number.isFinite(parsedSessionTtl) && parsedSessionTtl > 0 ? parsedSessionTtl : 21600000,
+  replyStepDelayMs: Number.isFinite(parsedStepDelay) && parsedStepDelay >= 0 ? parsedStepDelay : 2000,
 };
 
 export function validateConfig(): void {

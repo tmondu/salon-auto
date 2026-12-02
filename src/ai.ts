@@ -370,11 +370,15 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
 
   const candidateModels = [
     config.geminiModel,
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
   ].filter((v, i, a) => a.indexOf(v) === i && Boolean(v));
 
-  for (const modelName of candidateModels) {
+  // Cho phép thử lại 1 lần nếu model chính gặp 503/high demand thoáng qua
+  const attempts = [candidateModels[0], ...candidateModels];
+
+  for (let idx = 0; idx < attempts.length; idx++) {
+    const modelName = attempts[idx];
     try {
       const response = await client.models.generateContent({
         model: modelName,
@@ -401,30 +405,39 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
       return reply;
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);
-      const shouldFallback =
-        msg.includes("404") ||
-        msg.includes("NOT_FOUND") ||
+      const isTransient =
         msg.includes("503") ||
         msg.includes("UNAVAILABLE") ||
         msg.includes("high demand") ||
         msg.includes("RESOURCE_EXHAUSTED") ||
-        msg.includes("429") ||
+        msg.includes("429");
+      const shouldFallback =
+        isTransient ||
+        msg.includes("404") ||
+        msg.includes("NOT_FOUND") ||
         msg.includes("no longer available") ||
         msg.includes("is not found");
 
-      if (shouldFallback && modelName !== candidateModels[candidateModels.length - 1]) {
-        console.warn(`⚠️ [Gemini Fallback] Model "${modelName}" đang bận/lỗi, tự động chuyển sang model dự phòng...`);
+      if (shouldFallback && idx < attempts.length - 1) {
+        console.warn(`⚠️ [Gemini Fallback] Model "${modelName}" lỗi (${msg.slice(0, 160)}), thử bước tiếp theo...`);
+        if (isTransient) {
+          await new Promise((resolve) => setTimeout(resolve, 700));
+        }
         continue;
       }
 
       console.error("❌ [Gemini Error]:", error);
 
-      if (msg.includes("RESOURCE_EXHAUSTED") || msg.includes("429")) {
-        return makeTextOnlyReply("Dạ hiện tin nhắn bên em đang hơi đông, chị đợi giúp em 1-2 phút rồi nhắn lại nhé ạ!");
-      }
-
       if (msg.includes("API_KEY_INVALID") || msg.includes("401")) {
         return makeTextOnlyReply("⚠️ GEMINI_API_KEY không hợp lệ hoặc đã hết hạn. Vui lòng kiểm tra lại cấu hình trên máy chủ!");
+      }
+
+      if (history.length === 0) {
+        return makeTextOnlyReply("Dạ em chào chị, mình đang gặp vấn đề bạc tóc hay rụng nhiều ạ để em tư vấn kỹ hơn cho mình nha?");
+      }
+
+      if (msg.includes("RESOURCE_EXHAUSTED") || msg.includes("429")) {
+        return makeTextOnlyReply("Dạ hiện tin nhắn bên em đang hơi đông, chị đợi giúp em 1-2 phút rồi nhắn lại nhé ạ!");
       }
 
       return makeTextOnlyReply("Dạ mạng bên em đang hơi chập chờn chút, chị nhắn lại giúp em sau ít phút nhé ạ!");

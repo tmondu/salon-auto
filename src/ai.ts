@@ -1,4 +1,4 @@
-import { Content, GoogleGenAI, Type } from "@google/genai";
+import { Content, GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import { config } from "./config";
 import { splitMessage } from "./services/messengerService";
 
@@ -374,11 +374,9 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
     "gemini-3.6-flash",
   ].filter((v, i, a) => a.indexOf(v) === i && Boolean(v));
 
-  // Cho phép thử lại 1 lần nếu model chính gặp 503/high demand thoáng qua
-  const attempts = [candidateModels[0], ...candidateModels];
-
-  for (let idx = 0; idx < attempts.length; idx++) {
-    const modelName = attempts[idx];
+  for (let idx = 0; idx < candidateModels.length; idx++) {
+    const modelName = candidateModels[idx];
+    const startedAt = Date.now();
     try {
       const response = await client.models.generateContent({
         model: modelName,
@@ -388,6 +386,9 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
           temperature: 0.78,
           responseMimeType: "application/json",
           responseSchema: RESPONSE_SCHEMA,
+          ...(modelName.startsWith("gemini-3")
+            ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } }
+            : {}),
         },
       });
 
@@ -401,6 +402,7 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
         return makeTextOnlyReply("Dạ chị cho em hỏi mình đang gặp tình trạng bạc tóc hay rụng nhiều ạ?");
       }
 
+      console.log(`🤖 [AI] Model: ${modelName} | ${Date.now() - startedAt}ms | steps=${reply.steps.length}`);
       appendSessionHistory(normalizedSessionId, query, historySummary || reply.combinedText, pitchedThisTurn);
       return reply;
     } catch (error: unknown) {
@@ -418,11 +420,8 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
         msg.includes("no longer available") ||
         msg.includes("is not found");
 
-      if (shouldFallback && idx < attempts.length - 1) {
-        console.warn(`⚠️ [Gemini Fallback] Model "${modelName}" lỗi (${msg.slice(0, 160)}), thử bước tiếp theo...`);
-        if (isTransient) {
-          await new Promise((resolve) => setTimeout(resolve, 700));
-        }
+      if (shouldFallback && idx < candidateModels.length - 1) {
+        console.warn(`⚠️ [Gemini Fallback] Model "${modelName}" lỗi sau ${Date.now() - startedAt}ms (${msg.slice(0, 160)}), chuyển nhanh sang model dự phòng...`);
         continue;
       }
 

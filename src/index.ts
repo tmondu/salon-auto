@@ -9,6 +9,23 @@ interface RawBodyRequest extends Request {
   rawBody?: Buffer;
 }
 
+const MAX_STAGGER_WAIT_MS = 1200;
+let nextAvailableReplySlotAt = 0;
+
+async function waitForReplyPacing(): Promise<void> {
+  if (config.botPaused || config.requestGapMs <= 0) {
+    return;
+  }
+  const now = Date.now();
+  const maxScheduledAt = now + MAX_STAGGER_WAIT_MS;
+  const scheduledAt = Math.min(Math.max(now, nextAvailableReplySlotAt), maxScheduledAt);
+  const waitMs = Math.max(0, scheduledAt - now);
+  nextAvailableReplySlotAt = scheduledAt + config.requestGapMs;
+  if (waitMs > 0) {
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
+}
+
 interface WebhookBody {
   object?: string;
   entry?: Array<{
@@ -129,6 +146,7 @@ export function createApp(): express.Express {
         typeof rawSender === "string" || typeof rawSender === "number" ? String(rawSender).trim() || "external" : "external";
       console.log(`🌐 [/api/reply] Từ: ${senderId} | Nội dung: "${userMessage}"`);
 
+      await waitForReplyPacing();
       const result = await askHairConsultant(userMessage, senderId);
       const chunks = splitMessage(result.combinedText, 1100);
       const reply = chunks[0] || result.combinedText.slice(0, 1100);

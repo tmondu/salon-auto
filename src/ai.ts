@@ -34,13 +34,46 @@ const MAX_BOTCAKE_TEXT_LENGTH = 1100;
 const GEMINI_TIMEOUT_MS = 3500;
 const PHONE_HANDOFF_REPLY =
   "Dạ em cảm ơn chị đã để lại số điện thoại, bên em sẽ sớm liên hệ lại tư vấn cho mình ạ.";
-const HERBAL_MOTHER_STORY_TEXT =
+const HERBAL_MOTHER_STORY_VARIANTS = [
   "mẹ e năm nay 71 tuổi rồi dùng sau 7 ngày tóc đen trẻ ra bao nhiêu nè chị\n" +
-  "bà làm ở y học cổ truyền nên chỉ cho em theo điều trị bên đó tốt lắm ạ";
-const HERBAL_PRODUCT_TEXT =
+    "bà làm ở y học cổ truyền nên chỉ cho em theo điều trị bên đó tốt lắm ạ",
+  "đây là tóc mẹ em năm nay 71 tuổi rồi đó chị, gội sau 7 ngày mà đen mượt trẻ ra hẳn luôn nè\n" +
+    "mẹ em làm bên y học cổ truyền nên bốc theo liệu trình điều trị bên đó hiệu quả lắm ạ",
+  "chị xem tóc mẹ em nè, năm nay mẹ 71 tuổi rồi mà dùng 7 ngày tóc đen lên trông trẻ ra bao nhiêu\n" +
+    "bà làm ở y học cổ truyền nên hướng dẫn em làm theo đúng bài bên đó tốt lắm chị ạ",
+  "mẹ em 71 tuổi rồi chị ạ, kiên trì dùng sau 7 ngày mà tóc đen dày trẻ ra hẳn nè\n" +
+    "vì bà làm bên y học cổ truyền nên chỉ cho em nấu đúng theo cách điều trị bên đó êm lắm ạ",
+  "như mẹ em năm nay 71 tuổi rồi mà dùng sau 7 ngày tóc đen lên nhìn trẻ hẳn ra nè chị\n" +
+    "mẹ làm ở y học cổ truyền nên truyền lại đúng cách điều trị bên đó lành mà tốt lắm ạ",
+  "chị nhìn tóc mẹ em nè, 71 tuổi rồi đó mà sau 7 ngày dùng tóc đen trẻ ra bao nhiêu luôn\n" +
+    "bà làm ở y học cổ truyền nên chỉ em cách điều trị bên đó hiệu quả cực kỳ ạ",
+];
+
+const HERBAL_PRODUCT_VARIANTS = [
   "Cốt thảo dược dầu gội phủ bạc, kích mọc tóc bên em là theo công thức của y học cổ truyền xưa\n\n" +
-  "Nhà làm 100% từ hà thủ ô, bồ kết, bách diệp, sả, gừng, vỏ bưởi, chanh + thêm vài thảo dược quý bí quyết gia truyền điều trị bạc tăng melanin tóc tự nhiên, phục hồi nang tóc.\n\n" +
-  "Cốt thảo dược cô đặc giúp kích thích nang tóc mọc nhanh, trị bạc tự nhiên chỉ sau 7 lần gội.";
+    "Nhà làm 100% từ hà thủ ô, bồ kết, bách diệp, sả, gừng, vỏ bưởi, chanh + thêm vài thảo dược quý bí quyết gia truyền điều trị bạc tăng melanin tóc tự nhiên, phục hồi nang tóc.\n\n" +
+    "Cốt thảo dược cô đặc giúp kích thích nang tóc mọc nhanh, trị bạc tự nhiên chỉ sau 7 lần gội.",
+  "Cốt thảo dược dầu gội phủ bạc, kích mọc tóc nhà em được nấu theo công thức y học cổ truyền xưa ạ\n\n" +
+    "Thành phần nhà tự làm 100% từ hà thủ ô, bồ kết, bách diệp, sả, gừng, vỏ bưởi, chanh cùng vài vị thảo dược quý bí quyết gia truyền, giúp điều trị bạc, tăng melanin tóc tự nhiên và phục hồi nang tóc.\n\n" +
+    "Chất cốt cô đặc thấm sâu giúp kích thích nang tóc mọc nhanh, cải thiện bạc tự nhiên chỉ sau 7 lần gội.",
+  "Bên em làm dòng Cốt thảo dược dầu gội phủ bạc, kích mọc tóc chuẩn theo công thức y học cổ truyền xưa nè chị\n\n" +
+    "100% thảo mộc nhà tự nấu gồm hà thủ ô, bồ kết, bách diệp, sả, gừng, vỏ bưởi, chanh và thêm vài vị thảo dược quý bí quyết gia truyền để trị bạc, tăng melanin tự nhiên và phục hồi nang tóc.\n\n" +
+    "Vì là cốt thảo dược cô đặc nên giúp kích thích nang tóc mọc nhanh, trị bạc tự nhiên chỉ sau 7 lần gội.",
+  "Dòng Cốt thảo dược dầu gội phủ bạc, kích mọc tóc bên em nấu theo đúng bài thuốc y học cổ truyền xưa đó chị\n\n" +
+    "Nguyên liệu nhà làm 100% từ hà thủ ô, bồ kết, bách diệp, sả, gừng, vỏ bưởi, chanh kết hợp thêm vài thảo dược quý bí quyết gia truyền giúp phục hồi nang tóc, tăng melanin tự nhiên để trị bạc từ gốc.\n\n" +
+    "Cốt thảo dược cô đặc hỗ trợ kích thích nang tóc mọc nhanh, phủ bạc tự nhiên chỉ sau 7 lần gội ạ.",
+  "Đây là Cốt thảo dược dầu gội phủ bạc, kích mọc tóc bên em nấu theo công thức y học cổ truyền xưa chị nha\n\n" +
+    "Nhà tự làm hoàn toàn 100% từ hà thủ ô, bồ kết, bách diệp, sả, gừng, vỏ bưởi, chanh cộng thêm vài thảo dược quý bí quyết gia truyền, giúp tăng melanin tóc tự nhiên, điều trị bạc và phục hồi nang tóc.\n\n" +
+    "Nhờ dạng cốt cô đặc nên kích thích nang tóc mọc nhanh, trị bạc tự nhiên chỉ sau 7 lần gội luôn ạ.",
+  "Cốt thảo dược dầu gội phủ bạc, kích mọc tóc nhà em nấu chuẩn theo công thức của y học cổ truyền xưa\n\n" +
+    "100% tự nhiên từ hà thủ ô, bồ kết, bách diệp, sả, gừng, vỏ bưởi, chanh cùng vài thảo dược quý bí quyết gia truyền, tập trung phục hồi nang tóc, tăng melanin tóc tự nhiên và trị bạc.\n\n" +
+    "Cốt thảo dược cô đặc giúp nang tóc mọc nhanh hơn và trị bạc tự nhiên chỉ sau 7 lần gội chị ạ.",
+];
+
+function pickRandomVariant(variants: string[]): string {
+  const index = Math.floor(Math.random() * variants.length);
+  return variants[index] || variants[0];
+}
 const sessions = new Map<string, SessionState>();
 const handedOffUsers = new Map<string, number>();
 
@@ -204,8 +237,10 @@ function buildPitchReply(
   includeImages = true
 ): { reply: ConsultantReply; historySummary: string; pitchedThisTurn: boolean } {
   const cleanText1 = splitMessage(text1, MAX_BOTCAKE_TEXT_LENGTH)[0] || makeFallbackPitchText1("");
-  const storyText = splitMessage(HERBAL_MOTHER_STORY_TEXT, MAX_BOTCAKE_TEXT_LENGTH)[0] || HERBAL_MOTHER_STORY_TEXT;
-  const productText = splitMessage(HERBAL_PRODUCT_TEXT, MAX_BOTCAKE_TEXT_LENGTH)[0] || HERBAL_PRODUCT_TEXT;
+  const rawStory = pickRandomVariant(HERBAL_MOTHER_STORY_VARIANTS);
+  const rawProduct = pickRandomVariant(HERBAL_PRODUCT_VARIANTS);
+  const storyText = splitMessage(rawStory, MAX_BOTCAKE_TEXT_LENGTH)[0] || rawStory;
+  const productText = splitMessage(rawProduct, MAX_BOTCAKE_TEXT_LENGTH)[0] || rawProduct;
 
   const steps: ReplyStep[] = [{ type: "text", text: cleanText1 }];
   const motherImageUrls: string[] = [];

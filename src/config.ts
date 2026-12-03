@@ -24,6 +24,7 @@ export interface BotConfig {
   sessionTtlMs: number;
   handoffTtlMs: number;
   replyStepDelayMs: number;
+  requestGapMs: number;
 }
 
 function parseCsvList(raw: string | undefined, lowerCase = false): string[] {
@@ -53,6 +54,7 @@ const parsedCooldown = parseInt(process.env.COOLDOWN_MS || "5000", 10);
 const parsedSessionTtl = parseInt(process.env.SESSION_TTL_MS || "21600000", 10);
 const parsedHandoffTtl = parseInt(process.env.HANDOFF_TTL_MS || "86400000", 10);
 const parsedStepDelay = parseInt(process.env.REPLY_STEP_DELAY_MS || "2000", 10);
+const parsedRequestGap = parseInt(process.env.REQUEST_GAP_MS || "400", 10);
 
 export const config: BotConfig = {
   port: Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 3000,
@@ -75,6 +77,7 @@ export const config: BotConfig = {
   sessionTtlMs: Number.isFinite(parsedSessionTtl) && parsedSessionTtl > 0 ? parsedSessionTtl : 21600000,
   handoffTtlMs: Number.isFinite(parsedHandoffTtl) && parsedHandoffTtl > 0 ? parsedHandoffTtl : 86400000,
   replyStepDelayMs: Number.isFinite(parsedStepDelay) && parsedStepDelay >= 0 ? parsedStepDelay : 2000,
+  requestGapMs: Number.isFinite(parsedRequestGap) && parsedRequestGap >= 0 ? parsedRequestGap : 400,
 };
 
 export function validateConfig(): void {

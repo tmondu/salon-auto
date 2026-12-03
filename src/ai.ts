@@ -410,6 +410,14 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
 
       console.log(`🤖 [AI] Model: ${modelName} | ${Date.now() - startedAt}ms | steps=${reply.steps.length}`);
       appendSessionHistory(normalizedSessionId, query, historySummary || reply.combinedText, pitchedThisTurn);
+
+      if (config.stopAfterPitch && pitchedThisTurn && normalizedSessionId) {
+        handedOffUsers.set(normalizedSessionId, Date.now());
+        sessions.delete(normalizedSessionId);
+        reply.handedOff = true;
+        console.log(`🛑 [StopAfterPitch] Khách ${normalizedSessionId} đã nhận đủ bài giới thiệu -> tự ngắt bot để nhân viên tư vấn.`);
+      }
+
       return reply;
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);

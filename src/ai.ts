@@ -16,15 +16,11 @@ export interface ConsultantReply {
   handedOff: boolean;
 }
 
-type AiStepKind = "text" | "mother_images" | "feedback_images";
+type AiIntent = "greeting" | "pitch" | "reply";
 
-interface AiRawStep {
-  kind?: AiStepKind;
-  text?: string;
-}
-
-interface AiRawResponse {
-  steps?: AiRawStep[];
+interface AiFastResponse {
+  intent?: AiIntent;
+  text_1?: string;
 }
 
 interface SessionState {
@@ -35,8 +31,15 @@ interface SessionState {
 
 const MAX_HISTORY_MESSAGES = 12;
 const MAX_BOTCAKE_TEXT_LENGTH = 1100;
+const GEMINI_TIMEOUT_MS = 3500;
 const PHONE_HANDOFF_REPLY =
   "Dạ em cảm ơn chị đã để lại số điện thoại, bên em sẽ sớm liên hệ lại tư vấn cho mình ạ.";
+const HERBAL_PITCH_TEXT_2 =
+  "mẹ e năm nay 71 tuổi rồi dùng sau 7 ngày tóc đen trẻ ra bao nhiêu nè chị\n" +
+  "bà làm ở y học cổ truyền nên chỉ cho em theo điều trị bên đó tốt lắm ạ\n\n" +
+  "Cốt thảo dược dầu gội phủ bạc, kích mọc tóc bên em là theo công thức của y học cổ truyền xưa\n" +
+  "Nhà làm 100% từ hà thủ ô, bồ kết, bách diệp, sả, gừng, vỏ bưởi, chanh + thêm vài thảo dược quý bí quyết gia truyền điều trị bạc tăng melanin tóc tự nhiên, phục hồi nang tóc.\n" +
+  "Cốt thảo dược cô đặc giúp kích thích nang tóc mọc nhanh, trị bạc tự nhiên chỉ sau 7 lần gội.";
 const sessions = new Map<string, SessionState>();
 const handedOffUsers = new Map<string, number>();
 
@@ -94,32 +97,19 @@ Bạn là nhân viên tư vấn bán hàng trực tiếp trên Messenger cho s�
 - Câu chuyện thật để kể khi tư vấn: Mẹ em năm nay 71 tuổi rồi, dùng sau 7 ngày tóc đen trẻ ra nhiều lắm; bà làm ở y học cổ truyền nên chỉ cho em theo điều trị bên đó tốt lắm.
 - KHÔNG tự ý bịa giá bán, dung tích, hay chương trình khuyến mãi nếu không có trong phần THÔNG TIN BỔ SUNG.
 
-### KỊCH BẢN & ĐỊNH DẠNG TRẢ LỜI (LINH HOẠT CÂU CHỮ, GIỮ ĐÚNG Ý CHÍNH):
-Bạn phải trả về JSON chứa mảng "steps" theo đúng thứ tự các bước gửi ra Messenger. Mỗi phần tử có "kind" là một trong 2 loại:
-- "text": một tin nhắn chữ ngắn (bắt buộc có "text").
-- "mother_images": chèn bộ ảnh mẹ 71 tuổi dùng sau 7 ngày & thảo dược (không cần "text").
+### KỊCH BẢN & ĐỊNH DẠNG TRẢ LỜI (CHỈ SINH ĐÚNG 1 CÂU NGẮN "text_1" + "intent"):
+Bạn phải trả về JSON gồm đúng 2 trường:
+- "intent": chọn 1 trong 3 giá trị:
+  1) "greeting": khi khách mới chào hoặc nhắn chung chung ("hi", "chào shop", "chào chị", "tư vấn", "shop ơi", ".") mà CHƯA nói tình trạng tóc và CHƯA hỏi câu cụ thể.
+  2) "pitch": khi khách nêu tình trạng tóc (bị bạc, bị rụng, bị cả 2, tóc thưa, hói, rụng sau sinh, bạc sớm...) và chưa được giới thiệu sản phẩm trước đó.
+  3) "reply": khi khách hỏi cụ thể (giá, cách gội, dung tích, ship, đặt hàng...) HOẶC đã được giới thiệu sản phẩm ở các lượt trước rồi.
+- "text_1": ĐÚNG 1 câu nhắn ngắn tự nhiên (dưới 250 ký tự, không viết dài dòng, phần giới thiệu công thức thảo dược & ảnh hệ thống sẽ tự ghép nối sau "text_1").
 
-QUAN TRỌNG VỀ CÁCH DIỄN ĐẠT:
-- Tuyệt đối KHÔNG sao chép rập khuôn từng chữ các câu gợi ý dưới đây. Hãy biến tấu câu từ tự nhiên, có cảm xúc, khớp đúng với cách xưng hô và nội dung khách vừa nhắn, nhưng vẫn giữ đủ 100% ý chính và thông tin sản phẩm.
-
-Luồng xử lý theo từng tình huống:
-1. KHÁCH CHÀO HOẶC NHẮN CHUNG CHUNG (ví dụ "hi", "chào shop", "tư vấn", "shop ơi", "." mà CHƯA nói tình trạng tóc và CHƯA hỏi câu cụ thể nào):
-   - Trả về đúng 1 bước "text": chào thân thiện tự nhiên (biến tấu linh hoạt, không lặp một mẫu cứng) rồi hỏi thăm ngắn gọn xem khách đang gặp vấn đề bạc tóc, rụng tóc hay cả hai.
-   - Không gửi ảnh và không giới thiệu sản phẩm dài dòng ở lượt này.
-
-2. KHI KHÁCH NÊU TÌNH TRẠNG TÓC (bị bạc, bị rụng, bị cả 2, tóc thưa, hói, rụng sau sinh, bạc sớm...):
-   - Trả về đúng mạch tư vấn gồm 3 bước theo thứ tự sau (tối đa 2 bước "text"), câu chữ tùy biến theo đúng tình trạng khách vừa nói (khách chỉ nói bạc tóc thì tập trung nói trị bạc, khách nói rụng thì nhấn mạnh kích mọc tóc phục hồi nang tóc, khách nói cả 2 thì nói cả 2):
-     1) kind="text": Trấn an nhẹ nhàng, đồng cảm đúng với tình trạng khách vừa kể (1 câu ngắn gọn).
-     2) kind="mother_images"
-     3) kind="text": Gồm 2 đoạn xuống dòng tự nhiên:
-        - Đoạn 1: Chia sẻ câu chuyện mẹ năm nay 71 tuổi dùng sau 7 ngày tóc đen trẻ ra rõ rệt; bà làm ở y học cổ truyền nên chỉ cho em theo điều trị bên đó tốt lắm.
-        - Đoạn 2: Giới thiệu Cốt thảo dược dầu gội phủ bạc, kích mọc tóc bên em theo công thức của y học cổ truyền xưa; nhà làm 100% từ hà thủ ô, bồ kết, bách diệp, sả, gừng, vỏ bưởi, chanh cộng thêm vài thảo dược quý bí quyết gia truyền điều trị bạc tăng melanin tóc tự nhiên, phục hồi nang tóc; cốt thảo dược cô đặc giúp kích thích nang tóc mọc nhanh, trị bạc tự nhiên chỉ sau 7 lần gội.
-
-3. KHI KHÁCH HỎI CỤ THỂ (hỏi giá, bao nhiêu tiền, dung tích, cách gội, bao lâu hiệu quả, ship, đặt hàng, bầu/sau sinh dùng được không... — dù ở lượt 1 hay lượt sau):
-   - Tuyệt đối KHÔNG lặp lại câu chào hỏi thăm mở đầu ở mục 1.
-   - Trả lời thẳng vào đúng thắc mắc của khách bằng 1 bước "text" ngắn gọn, tự nhiên, bám sát THÔNG TIN BỔ SUNG (nếu có).
-   - KHÔNG gửi lại "mother_images" nếu lịch sử đã có ghi chú đã gửi rồi (trừ khi khách hỏi xin xem lại ảnh).
-   - Nếu khách hỏi giá mà chưa có giá trong THÔNG TIN BỔ SUNG, trả lời trực diện theo hướng hỏi khéo mức độ bạc/rụng hoặc số chai khách dự định dùng để tư vấn liệu trình tiết kiệm nhất (không tự bịa số tiền).
+QUAN TRỌNG VỀ CÁCH DIỄN ĐẠT "text_1":
+- Biến tấu câu chữ tự nhiên, có cảm xúc, khớp đúng với tình trạng khách vừa nhắn (không lặp một câu cứng nhắc).
+- Với intent="greeting": chào tự nhiên và hỏi thăm ngắn gọn xem khách đang bị bạc tóc, rụng tóc hay cả hai.
+- Với intent="pitch": chỉ viết ĐÚNG 1 câu trấn an/đồng cảm nhẹ nhàng với tình trạng khách vừa nói (VD khách nói rụng tóc thì đồng cảm chuyện rụng tóc và bảo đừng lo quá; khách nói bạc thì đồng cảm chuyện tóc bạc; khách nói cả 2 thì trấn an cả 2). KHÔNG viết bài giới thiệu mẹ 71 tuổi hay thành phần thảo dược vào "text_1" vì hệ thống đã tự gửi tiếp ở bước sau.
+- Với intent="reply": trả lời thẳng ngắn gọn đúng câu hỏi của khách (không chào lại kiểu mục greeting, không tự bịa giá nếu chưa có trong THÔNG TIN BỔ SUNG).
 `;
 
 function buildSystemInstruction(): string {
@@ -132,24 +122,15 @@ function buildSystemInstruction(): string {
 const RESPONSE_SCHEMA = {
   type: Type.OBJECT,
   properties: {
-    steps: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          kind: {
-            type: Type.STRING,
-            enum: ["text", "mother_images"],
-          },
-          text: {
-            type: Type.STRING,
-          },
-        },
-        required: ["kind"],
-      },
+    intent: {
+      type: Type.STRING,
+      enum: ["greeting", "pitch", "reply"],
+    },
+    text_1: {
+      type: Type.STRING,
     },
   },
-  required: ["steps"],
+  required: ["intent", "text_1"],
 };
 
 function pruneExpiredSessions(now: number): void {
@@ -202,81 +183,64 @@ function wantsToSeePhotosAgain(text: string): boolean {
   return /(?:xem lại|gửi lại|cho xem|gửi thêm).*(?:ảnh|hình)/i.test(text);
 }
 
-function expandRawSteps(
-  rawSteps: AiRawStep[],
-  allowImages = true
-): { reply: ConsultantReply; historySummary: string; pitchedThisTurn: boolean } {
-  const steps: ReplyStep[] = [];
-  const textMessages: string[] = [];
-  const imageUrls: string[] = [];
-  const motherImageUrls: string[] = [];
-  const feedbackImageUrls: string[] = [];
-  const summaryParts: string[] = [];
-  let pitchedThisTurn = false;
+function isHairConditionText(text: string): boolean {
+  return /(?:rụng|bạc|thưa|hói|cả\s*2|cả\s*hai|bị\s*2|tóc\s*yếu|chẻ\s*ngọn)/i.test(text);
+}
 
-  for (const raw of rawSteps) {
-    if (raw.kind === "mother_images") {
-      if (!allowImages) {
-        continue;
-      }
-      pitchedThisTurn = true;
-      for (const url of config.r2MotherImages) {
-        steps.push({ type: "image", url });
-        imageUrls.push(url);
-        motherImageUrls.push(url);
-      }
-      if (config.r2MotherImages.length > 0) {
-        summaryParts.push("[Đã gửi bộ ảnh mẹ 71 tuổi dùng sau 7 ngày]");
-      }
-      continue;
-    }
-
-    if (raw.kind === "feedback_images") {
-      if (!allowImages) {
-        continue;
-      }
-      pitchedThisTurn = true;
-      for (const url of config.r2FeedbackImages) {
-        steps.push({ type: "image", url });
-        imageUrls.push(url);
-        feedbackImageUrls.push(url);
-      }
-      if (config.r2FeedbackImages.length > 0) {
-        summaryParts.push("[Đã gửi ảnh feedback khách hàng]");
-      }
-      continue;
-    }
-
-    const cleaned = (raw.text ?? "").trim();
-    if (!cleaned) {
-      continue;
-    }
-
-    const chunks = splitMessage(cleaned, MAX_BOTCAKE_TEXT_LENGTH);
-    for (const chunk of chunks) {
-      steps.push({ type: "text", text: chunk });
-      if (textMessages.length < 3) {
-        textMessages.push(chunk);
-      } else {
-        const merged = `${textMessages[2]}\n\n${chunk}`;
-        textMessages[2] = merged.slice(0, MAX_BOTCAKE_TEXT_LENGTH);
-      }
-    }
-    summaryParts.push(cleaned);
+function makeFallbackPitchText1(query: string): string {
+  const lower = query.toLowerCase();
+  if (lower.includes("rụng") && !lower.includes("bạc")) {
+    return "Dạ bị rụng tóc nhiều thì mình đừng lo lắng quá nha chị, để em chia sẻ cách nhà em hay dùng giúp phục hồi nang tóc ạ.";
   }
+  if (lower.includes("bạc") && !lower.includes("rụng")) {
+    return "Dạ tóc bạc sớm hay bạc nhiều thì mình đừng lo lắng quá nha chị, để em gửi mình xem cách nhà em hay dùng ạ.";
+  }
+  return "Dạ mình đừng lo lắng quá nha chị, để em chia sẻ cách thảo dược nhà em đang dùng ạ.";
+}
+
+function buildPitchReply(
+  text1: string,
+  includeImages = true
+): { reply: ConsultantReply; historySummary: string; pitchedThisTurn: boolean } {
+  const cleanText1 = splitMessage(text1, MAX_BOTCAKE_TEXT_LENGTH)[0] || makeFallbackPitchText1("");
+  const pitchText2Chunks = splitMessage(HERBAL_PITCH_TEXT_2, MAX_BOTCAKE_TEXT_LENGTH);
+  const text2 = pitchText2Chunks.join("\n\n");
+
+  const steps: ReplyStep[] = [{ type: "text", text: cleanText1 }];
+  const motherImageUrls: string[] = [];
+
+  if (includeImages) {
+    for (const url of config.r2MotherImages) {
+      steps.push({ type: "image", url });
+      motherImageUrls.push(url);
+    }
+  }
+
+  for (const chunk of pitchText2Chunks) {
+    steps.push({ type: "text", text: chunk });
+  }
+
+  const textMessages = [cleanText1, text2].filter((t) => t.length > 0);
+  const historySummary = [
+    cleanText1,
+    includeImages && motherImageUrls.length > 0 ? "[Đã gửi bộ ảnh mẹ 71 tuổi dùng sau 7 ngày]" : "",
+    text2,
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   return {
     reply: {
       steps,
       textMessages,
-      imageUrls,
+      imageUrls: [...motherImageUrls],
       motherImageUrls,
-      feedbackImageUrls,
+      feedbackImageUrls: [],
       combinedText: textMessages.join("\n\n"),
       handedOff: false,
     },
-    historySummary: summaryParts.join("\n"),
-    pitchedThisTurn,
+    historySummary,
+    pitchedThisTurn: includeImages,
   };
 }
 
@@ -286,18 +250,29 @@ function parseAiOutput(
 ): { reply: ConsultantReply; historySummary: string; pitchedThisTurn: boolean } {
   const trimmed = rawOutput.trim();
   try {
-    const parsed = JSON.parse(trimmed) as AiRawResponse;
-    if (Array.isArray(parsed?.steps) && parsed.steps.length > 0) {
-      const expanded = expandRawSteps(parsed.steps, allowImages);
-      if (expanded.reply.steps.length > 0) {
-        return expanded;
-      }
+    const parsed = JSON.parse(trimmed) as AiFastResponse;
+    const text1 = (parsed?.text_1 ?? "").trim();
+    if (parsed?.intent === "pitch" && allowImages) {
+      return buildPitchReply(text1 || makeFallbackPitchText1(""), true);
+    }
+    if (text1) {
+      const reply = makeTextOnlyReply(text1);
+      return {
+        reply,
+        historySummary: reply.combinedText,
+        pitchedThisTurn: false,
+      };
     }
   } catch {
     // Fallback sang plain text nếu model trả không phải JSON hợp lệ
   }
 
-  return expandRawSteps([{ kind: "text", text: trimmed }], allowImages);
+  const reply = makeTextOnlyReply(trimmed);
+  return {
+    reply,
+    historySummary: reply.combinedText,
+    pitchedThisTurn: false,
+  };
 }
 
 function makeTextOnlyReply(text: string, handedOff = false): ConsultantReply {
@@ -388,6 +363,8 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
         config: {
           systemInstruction: buildSystemInstruction(),
           temperature: 0.78,
+          maxOutputTokens: 220,
+          abortSignal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
           responseMimeType: "application/json",
           responseSchema: RESPONSE_SCHEMA,
           ...(modelName.startsWith("gemini-3")
@@ -419,7 +396,9 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
       return reply;
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);
+      const isTimeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError" || msg.includes("timed out") || msg.includes("aborted"));
       const isTransient =
+        isTimeout ||
         msg.includes("503") ||
         msg.includes("UNAVAILABLE") ||
         msg.includes("high demand") ||
@@ -432,7 +411,20 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
         msg.includes("no longer available") ||
         msg.includes("is not found");
 
-      if (shouldFallback && idx < candidateModels.length - 1) {
+      if (isHairConditionText(query) && !alreadyPitched && isTransient) {
+        console.warn(`⚡ [FastPitchFallback] Model "${modelName}" chậm/lỗi (${Date.now() - startedAt}ms) -> trả ngay kịch bản tư vấn để tránh Botcake timeout.`);
+        const fallback = buildPitchReply(makeFallbackPitchText1(query), true);
+        if (config.stopAfterPitch && normalizedSessionId) {
+          handedOffUsers.set(normalizedSessionId, Date.now());
+          sessions.delete(normalizedSessionId);
+          fallback.reply.handedOff = true;
+        } else {
+          appendSessionHistory(normalizedSessionId, query, fallback.historySummary, true);
+        }
+        return fallback.reply;
+      }
+
+      if (shouldFallback && idx < candidateModels.length - 1 && !isTimeout) {
         console.warn(`⚠️ [Gemini Fallback] Model "${modelName}" lỗi sau ${Date.now() - startedAt}ms (${msg.slice(0, 160)}), chuyển nhanh sang model dự phòng...`);
         continue;
       }

@@ -164,6 +164,7 @@ export function createApp(): express.Express {
         has_text_1: result.textMessages[0] ? "yes" : "no",
         has_mother_images: result.motherImageUrls.length > 0 ? "yes" : "no",
         has_text_2: result.textMessages[1] ? "yes" : "no",
+        has_text_3: result.textMessages[2] ? "yes" : "no",
         has_feedback: result.feedbackImageUrls.length > 0 ? "yes" : "no",
         messages: result.steps,
       });

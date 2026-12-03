@@ -9,7 +9,7 @@ Dùng cho: salon-auto / fanpage-auto trên Railway
 2) Khai báo biến môi trường trong tab Variables của Railway:
    - GEMINI_API_KEY=...
    - GEMINI_MODEL=gemini-3.5-flash-lite
-   - R2_MOTHER_IMAGES=https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/before-after.jpg,https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/ingredient.jpg,https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/before-after_2.jpg
+   - R2_MOTHER_IMAGES=https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/before-after.jpg,https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/cot_thao_duoc.jpg,https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/before-after_2.jpg
    - R2_FEEDBACK_IMAGES=https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/feedback.jpg
    - PRODUCT_EXTRA_INFO=(tùy chọn: điền giá bán, combo, chính sách ship...)
    Lưu ý: Link ảnh trên Cloudflare R2 phải bật Public access (HTTPS).

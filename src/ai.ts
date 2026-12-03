@@ -34,11 +34,12 @@ const MAX_BOTCAKE_TEXT_LENGTH = 1100;
 const GEMINI_TIMEOUT_MS = 3500;
 const PHONE_HANDOFF_REPLY =
   "Dạ em cảm ơn chị đã để lại số điện thoại, bên em sẽ sớm liên hệ lại tư vấn cho mình ạ.";
-const HERBAL_PITCH_TEXT_2 =
+const HERBAL_MOTHER_STORY_TEXT =
   "mẹ e năm nay 71 tuổi rồi dùng sau 7 ngày tóc đen trẻ ra bao nhiêu nè chị\n" +
-  "bà làm ở y học cổ truyền nên chỉ cho em theo điều trị bên đó tốt lắm ạ\n\n" +
-  "Cốt thảo dược dầu gội phủ bạc, kích mọc tóc bên em là theo công thức của y học cổ truyền xưa\n" +
-  "Nhà làm 100% từ hà thủ ô, bồ kết, bách diệp, sả, gừng, vỏ bưởi, chanh + thêm vài thảo dược quý bí quyết gia truyền điều trị bạc tăng melanin tóc tự nhiên, phục hồi nang tóc.\n" +
+  "bà làm ở y học cổ truyền nên chỉ cho em theo điều trị bên đó tốt lắm ạ";
+const HERBAL_PRODUCT_TEXT =
+  "Cốt thảo dược dầu gội phủ bạc, kích mọc tóc bên em là theo công thức của y học cổ truyền xưa\n\n" +
+  "Nhà làm 100% từ hà thủ ô, bồ kết, bách diệp, sả, gừng, vỏ bưởi, chanh + thêm vài thảo dược quý bí quyết gia truyền điều trị bạc tăng melanin tóc tự nhiên, phục hồi nang tóc.\n\n" +
   "Cốt thảo dược cô đặc giúp kích thích nang tóc mọc nhanh, trị bạc tự nhiên chỉ sau 7 lần gội.";
 const sessions = new Map<string, SessionState>();
 const handedOffUsers = new Map<string, number>();
@@ -203,28 +204,39 @@ function buildPitchReply(
   includeImages = true
 ): { reply: ConsultantReply; historySummary: string; pitchedThisTurn: boolean } {
   const cleanText1 = splitMessage(text1, MAX_BOTCAKE_TEXT_LENGTH)[0] || makeFallbackPitchText1("");
-  const pitchText2Chunks = splitMessage(HERBAL_PITCH_TEXT_2, MAX_BOTCAKE_TEXT_LENGTH);
-  const text2 = pitchText2Chunks.join("\n\n");
+  const storyText = splitMessage(HERBAL_MOTHER_STORY_TEXT, MAX_BOTCAKE_TEXT_LENGTH)[0] || HERBAL_MOTHER_STORY_TEXT;
+  const productText = splitMessage(HERBAL_PRODUCT_TEXT, MAX_BOTCAKE_TEXT_LENGTH)[0] || HERBAL_PRODUCT_TEXT;
 
   const steps: ReplyStep[] = [{ type: "text", text: cleanText1 }];
   const motherImageUrls: string[] = [];
 
   if (includeImages) {
+    // Lưu giữ thứ tự slot: [0]=before-after (img_1), [1]=cot_thao_duoc (img_2), [2]=before-after_2 (img_3)
     for (const url of config.r2MotherImages) {
-      steps.push({ type: "image", url });
       motherImageUrls.push(url);
+    }
+    // Trên Messenger gửi before-after (img_1, img_3) trước, rồi mới tới text_2 -> text_3 -> cot_thao_duoc (img_2)
+    if (motherImageUrls[0]) {
+      steps.push({ type: "image", url: motherImageUrls[0] });
+    }
+    if (motherImageUrls[2]) {
+      steps.push({ type: "image", url: motherImageUrls[2] });
     }
   }
 
-  for (const chunk of pitchText2Chunks) {
-    steps.push({ type: "text", text: chunk });
+  steps.push({ type: "text", text: storyText });
+  steps.push({ type: "text", text: productText });
+
+  if (includeImages && motherImageUrls[1]) {
+    steps.push({ type: "image", url: motherImageUrls[1] });
   }
 
-  const textMessages = [cleanText1, text2].filter((t) => t.length > 0);
+  const textMessages = [cleanText1, storyText, productText];
   const historySummary = [
     cleanText1,
-    includeImages && motherImageUrls.length > 0 ? "[Đã gửi bộ ảnh mẹ 71 tuổi dùng sau 7 ngày]" : "",
-    text2,
+    includeImages && motherImageUrls.length > 0 ? "[Đã gửi bộ ảnh trước/sau & cốt thảo dược]" : "",
+    storyText,
+    productText,
   ]
     .filter(Boolean)
     .join("\n");

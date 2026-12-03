@@ -35,7 +35,7 @@ function parseCsvList(raw: string | undefined, lowerCase = false): string[] {
 
 const DEFAULT_MOTHER_IMAGES = [
   "https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/before-after.jpg",
-  "https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/ingredient.jpg",
+  "https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/cot_thao_duoc.jpg",
   "https://pub-e0dd847916a240db84541d9a1c506780.r2.dev/chat-auto/before-after_2.jpg",
 ];
 const DEFAULT_FEEDBACK_IMAGES = [

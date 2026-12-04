@@ -133,17 +133,16 @@ Bạn là nhân viên tư vấn bán hàng trực tiếp trên Messenger cho s�
 
 ### KỊCH BẢN & ĐỊNH DẠNG TRẢ LỜI (CHỈ SINH ĐÚNG 1 CÂU NGẮN "text_1" + "intent"):
 Bạn phải trả về JSON gồm đúng 2 trường:
-- "intent": chọn 1 trong 3 giá trị:
-  1) "greeting": khi khách mới chào hoặc nhắn chung chung ("hi", "chào shop", "chào chị", "tư vấn", "shop ơi", ".") mà CHƯA nói tình trạng tóc và CHƯA hỏi câu cụ thể.
-  2) "pitch": khi khách nêu tình trạng tóc (bị bạc, bị rụng, bị cả 2, tóc thưa, hói, rụng sau sinh, bạc sớm...) và chưa được giới thiệu sản phẩm trước đó.
-  3) "reply": khi khách hỏi cụ thể (giá, cách gội, dung tích, ship, đặt hàng...) HOẶC đã được giới thiệu sản phẩm ở các lượt trước rồi.
-- "text_1": ĐÚNG 1 câu nhắn ngắn tự nhiên (dưới 250 ký tự, không viết dài dòng, phần giới thiệu công thức thảo dược & ảnh hệ thống sẽ tự ghép nối sau "text_1").
+Luồng xử lý theo từng tình huống:
+- "greeting": DÙNG CHO TIN NHẮN ĐẦU TIÊN khi khách chưa nêu tình trạng tóc (kể cả khi khách nhắn "Mua hàng", "Đặt hàng", "Tư vấn", "Giá bao nhiêu", "Chào shop", "Hi"). Chào thân thiện tự nhiên và hỏi thăm ngắn gọn xem khách đang bị bạc tóc, rụng tóc hay cả hai. TUYỆT ĐỐI KHÔNG hỏi "chị muốn lấy mấy chai" hay chốt đơn ở đây.
+- "pitch": khi khách nêu tình trạng tóc (bị bạc, bị rụng, bị cả 2, tóc thưa, hói, rụng sau sinh, bạc sớm...) hoặc xác nhận muốn được tư vấn/dùng sản phẩm sau khi đã được hỏi thăm ở lượt 1. Lúc này "text_1" chỉ viết ĐÚNG 1 câu trấn an/đồng cảm ngắn gọn (không viết bài giới thiệu mẹ 71 tuổi hay thành phần vì hệ thống tự ghép nối bước sau).
+- "reply": chỉ dùng khi được phép tư vấn tiếp sau khi đã giới thiệu sản phẩm.
 
 QUAN TRỌNG VỀ CÁCH DIỄN ĐẠT "text_1":
 - Biến tấu câu chữ tự nhiên, có cảm xúc, khớp đúng với tình trạng khách vừa nhắn (không lặp một câu cứng nhắc).
 - Với intent="greeting": chào tự nhiên và hỏi thăm ngắn gọn xem khách đang bị bạc tóc, rụng tóc hay cả hai.
-- Với intent="pitch": chỉ viết ĐÚNG 1 câu trấn an/đồng cảm nhẹ nhàng với tình trạng khách vừa nói (VD khách nói rụng tóc thì đồng cảm chuyện rụng tóc và bảo đừng lo quá; khách nói bạc thì đồng cảm chuyện tóc bạc; khách nói cả 2 thì trấn an cả 2). KHÔNG viết bài giới thiệu mẹ 71 tuổi hay thành phần thảo dược vào "text_1" vì hệ thống đã tự gửi tiếp ở bước sau.
-- Với intent="reply": trả lời thẳng ngắn gọn đúng câu hỏi của khách (không chào lại kiểu mục greeting, không tự bịa giá nếu chưa có trong THÔNG TIN BỔ SUNG).
+- Với intent="pitch": chỉ viết ĐÚNG 1 câu trấn an/đồng cảm nhẹ nhàng với tình trạng khách vừa nói (VD khách nói rụng tóc thì đồng cảm chuyện rụng tóc và bảo đừng lo quá; khách nói bạc thì đồng cảm chuyện tóc bạc; khách nói cả 2 thì trấn an cả 2; nếu khách chưa nói rõ tình trạng nhưng xác nhận muốn tư vấn thì nói nhẹ nhàng "Dạ để em gửi mình xem bộ thảo dược nhà em đang dùng nha chị"). KHÔNG viết bài giới thiệu mẹ 71 tuổi hay thành phần thảo dược vào "text_1".
+- Với intent="reply": trả lời thẳng ngắn gọn đúng câu hỏi của khách (không tự bịa giá nếu chưa có trong THÔNG TIN BỔ SUNG).
 `;
 
 function buildSystemInstruction(): string {
@@ -221,6 +220,16 @@ function isHairConditionText(text: string): boolean {
   return /(?:rụng|bạc|thưa|hói|cả\s*2|cả\s*hai|bị\s*2|tóc\s*yếu|chẻ\s*ngọn)/i.test(text);
 }
 
+function isExistingCustomerFeedback(text: string): boolean {
+  const trimmed = text.trim();
+  if (/^[👍👌❤️🙏👏😊🥰😍]+$/u.test(trimmed)) {
+    return true;
+  }
+  return /(?:đã nhận|nhận được|nhận hàng|đang gội|mới gội|gội rồi|dùng rồi|đã gội|đã dùng|hôm qua gội|đã mua|mua rồi|lần trước|hôm trước|giao rồi|ship rồi|feedback|cảm ơn em|cảm ơn shop)/i.test(
+    trimmed
+  );
+}
+
 function makeFallbackPitchText1(query: string): string {
   const lower = query.toLowerCase();
   if (lower.includes("rụng") && !lower.includes("bạc")) {
@@ -293,15 +302,32 @@ function buildPitchReply(
 
 function parseAiOutput(
   rawOutput: string,
-  allowImages = true
+  allowImages = true,
+  forceTurn1Greeting = false,
+  forceTurn2Pitch = false
 ): { reply: ConsultantReply; historySummary: string; pitchedThisTurn: boolean } {
   const trimmed = rawOutput.trim();
   try {
     const parsed = JSON.parse(trimmed) as AiFastResponse;
     const text1 = (parsed?.text_1 ?? "").trim();
-    if (parsed?.intent === "pitch" && allowImages) {
+
+    if (forceTurn1Greeting) {
+      const greetingText =
+        parsed?.intent === "greeting" && text1
+          ? text1
+          : "Dạ em chào chị ạ, không biết tóc mình đang bị bạc nhiều hay rụng nhiều ạ để em tư vấn cho mình nha.";
+      const reply = makeTextOnlyReply(greetingText);
+      return {
+        reply,
+        historySummary: reply.combinedText,
+        pitchedThisTurn: false,
+      };
+    }
+
+    if ((parsed?.intent === "pitch" || forceTurn2Pitch) && allowImages) {
       return buildPitchReply(text1 || makeFallbackPitchText1(""), true);
     }
+
     if (text1) {
       const reply = makeTextOnlyReply(text1);
       return {
@@ -375,6 +401,20 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
     return makeTextOnlyReply(PHONE_HANDOFF_REPLY, true);
   }
 
+  const sessionState = getSessionState(normalizedSessionId);
+  const history = sessionState?.history ?? [];
+  const alreadyPitched = Boolean(sessionState?.pitched);
+
+  // Khách cũ quay lại gửi feedback / cảm ơn / 👍 -> im lặng luôn để nhân viên tiếp, không giới thiệu lại
+  if (history.length === 0 && isExistingCustomerFeedback(query)) {
+    if (normalizedSessionId) {
+      handedOffUsers.set(normalizedSessionId, Date.now());
+      sessions.delete(normalizedSessionId);
+    }
+    console.log(`💬 [FeedbackGuard] Khách cũ ${normalizedSessionId || "external"} gửi feedback ("${query}") -> im lặng.`);
+    return makeSilentHandoffReply();
+  }
+
   const client = getAIClient();
   if (!client) {
     return makeTextOnlyReply(
@@ -383,14 +423,17 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
     );
   }
 
-  const sessionState = getSessionState(normalizedSessionId);
-  const history = sessionState?.history ?? [];
-  const alreadyPitched = Boolean(sessionState?.pitched);
   const allowImages = !alreadyPitched || wantsToSeePhotosAgain(query);
+  const forceTurn1Greeting = history.length === 0 && !isHairConditionText(query);
+  const forceTurn2Pitch = history.length > 0 && !alreadyPitched && config.stopAfterPitch;
 
   const userTurnText = alreadyPitched
     ? `${query}\n\n[Ghi chú hệ thống: Khách ĐÃ được giới thiệu sản phẩm Cốt thảo dược và xem ảnh trước đó rồi. Lượt này CHỈ trả lời 1 bước "text" ngắn gọn, tự nhiên để tư vấn tiếp theo đúng câu hỏi của khách; KHÔNG lặp lại bài giới thiệu mẹ 71 tuổi, KHÔNG liệt kê lại bảng thành phần và KHÔNG chèn lại ảnh.]`
-    : query;
+    : forceTurn1Greeting
+      ? `${query}\n\n[Ghi chú hệ thống: Đây là TIN NHẮN ĐẦU TIÊN và khách chưa nói rõ tình trạng tóc. BẮT BUỘC chọn intent="greeting", chào tự nhiên và hỏi khách đang bị bạc tóc hay rụng nhiều; KHÔNG hỏi mua mấy chai.]`
+      : forceTurn2Pitch
+        ? `${query}\n\n[Ghi chú hệ thống: Khách đã được chào ở lượt 1, lượt này BẮT BUỘC chọn intent="pitch" và viết 1 câu dẫn/trấn an ngắn tự nhiên vào "text_1" để hệ thống gửi ảnh và bài giới thiệu sản phẩm.]`
+        : query;
 
   const contents: Content[] = [...history, { role: "user", parts: [{ text: userTurnText }] }];
 
@@ -425,7 +468,12 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
         return makeTextOnlyReply("Dạ chị cho em hỏi mình đang gặp tình trạng bạc tóc hay rụng nhiều ạ?");
       }
 
-      const { reply, historySummary, pitchedThisTurn } = parseAiOutput(rawText, allowImages);
+      const { reply, historySummary, pitchedThisTurn } = parseAiOutput(
+        rawText,
+        allowImages,
+        forceTurn1Greeting,
+        forceTurn2Pitch
+      );
       if (reply.steps.length === 0) {
         return makeTextOnlyReply("Dạ chị cho em hỏi mình đang gặp tình trạng bạc tóc hay rụng nhiều ạ?");
       }
@@ -458,7 +506,7 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
         msg.includes("no longer available") ||
         msg.includes("is not found");
 
-      if (isHairConditionText(query) && !alreadyPitched && isTransient) {
+      if ((isHairConditionText(query) || forceTurn2Pitch) && !alreadyPitched && isTransient) {
         console.warn(`⚡ [FastPitchFallback] Model "${modelName}" chậm/lỗi (${Date.now() - startedAt}ms) -> trả ngay kịch bản tư vấn để tránh Botcake timeout.`);
         const fallback = buildPitchReply(makeFallbackPitchText1(query), true);
         if (config.stopAfterPitch && normalizedSessionId) {
@@ -483,7 +531,9 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
       }
 
       if (history.length === 0) {
-        return makeTextOnlyReply("Dạ em chào chị, mình đang gặp vấn đề bạc tóc hay rụng nhiều ạ để em tư vấn kỹ hơn cho mình nha?");
+        const greetingReply = makeTextOnlyReply("Dạ em chào chị, mình đang gặp vấn đề bạc tóc hay rụng nhiều ạ để em tư vấn kỹ hơn cho mình nha?");
+        appendSessionHistory(normalizedSessionId, query, greetingReply.combinedText, false);
+        return greetingReply;
       }
 
       if (msg.includes("RESOURCE_EXHAUSTED") || msg.includes("429")) {

@@ -26,6 +26,56 @@ async function waitForReplyPacing(): Promise<void> {
   }
 }
 
+const sessionTails = new Map<string, Promise<void>>();
+const lastReplyAtBySession = new Map<string, number>();
+const LAST_REPLY_RETENTION_MS = 5 * 60 * 1000;
+
+/**
+ * Xử lý tuần tự các request của CÙNG 1 khách và giãn cách phản hồi >= config.flowSpacingMs.
+ * Botcake lưu kết quả API vào biến chung của khách rồi chờ Smart Delay mới kiểm tra has_text_1;
+ * nếu 2 phản hồi đến sát nhau thì luồng sau ghi đè biến của luồng trước (gây lặp tin hoặc đứt luồng).
+ */
+async function runSpacedPerSession<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
+  if (sessionId === "external" || config.flowSpacingMs <= 0) {
+    return task();
+  }
+
+  const previousTail = sessionTails.get(sessionId) ?? Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const myTail = previousTail.then(() => gate);
+  sessionTails.set(sessionId, myTail);
+
+  await previousTail;
+  try {
+    const result = await task();
+
+    const lastAt = lastReplyAtBySession.get(sessionId);
+    if (lastAt !== undefined) {
+      const waitMs = lastAt + config.flowSpacingMs - Date.now();
+      if (waitMs > 0) {
+        console.log(`⏱️  [FlowSpacing] Khách ${sessionId}: giữ phản hồi thêm ${waitMs}ms để không ghi đè biến của luồng Botcake trước.`);
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+      }
+    }
+    const now = Date.now();
+    lastReplyAtBySession.set(sessionId, now);
+    for (const [key, at] of lastReplyAtBySession.entries()) {
+      if (now - at > LAST_REPLY_RETENTION_MS) {
+        lastReplyAtBySession.delete(key);
+      }
+    }
+    return result;
+  } finally {
+    release();
+    if (sessionTails.get(sessionId) === myTail) {
+      sessionTails.delete(sessionId);
+    }
+  }
+}
+
 interface WebhookBody {
   object?: string;
   entry?: Array<{
@@ -147,7 +197,7 @@ export function createApp(): express.Express {
       console.log(`🌐 [/api/reply] Từ: ${senderId} | Nội dung: "${userMessage}"`);
 
       await waitForReplyPacing();
-      const result = await askHairConsultant(userMessage, senderId);
+      const result = await runSpacedPerSession(senderId, () => askHairConsultant(userMessage, senderId));
       const chunks = splitMessage(result.combinedText, 1100);
       const reply = chunks[0] || result.combinedText.slice(0, 1100);
 

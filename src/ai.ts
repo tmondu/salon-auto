@@ -439,12 +439,11 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
   const history = sessionState?.history ?? [];
   const alreadyPitched = Boolean(sessionState?.pitched);
 
-  // Khách đã được chào hỏi rồi mới gửi ảnh: KHÔNG coi ảnh là lượt 2 để bắn bài giới thiệu.
-  // Thường khách gửi ảnh rồi nhắn chữ ("Chị bị thưa tóc") ngay sau đó; nếu ảnh kích hoạt bài giới thiệu
-  // thì tin chữ đến sau sẽ ghi đè biến Botcake (text_1 rỗng) làm luồng đầu bị đứt, khách không nhận được gì.
-  // Bỏ qua ảnh (không đổi trạng thái), để tin chữ kế tiếp chạy luồng bình thường.
-  if (isImageOnly && history.length > 0 && !alreadyPitched) {
-    console.log(`🖼️  [ImageSkip] Khách ${normalizedSessionId || "external"} gửi ảnh sau lời chào -> chờ tin chữ kế tiếp, không chạy luồng.`);
+  // Tin chỉ chứa link ảnh/tệp: không gọi AI, không đổi trạng thái, trả phản hồi rỗng (has_text_1=no...).
+  // Khách thường gửi ảnh rồi nhắn chữ ngay sau đó; ảnh không được kích hoạt bài giới thiệu.
+  // Lưu ý: trên Botcake cần điều kiện has_text_1 = yes đặt NGAY sau lệnh gọi API để luồng của tin ảnh tự dừng.
+  if (isImageOnly) {
+    console.log(`🖼️  [ImageSkip] Khách ${normalizedSessionId || "external"} gửi ảnh/tệp -> bỏ qua, không chạy luồng.`);
     return makeNoopReply();
   }
 

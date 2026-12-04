@@ -32,6 +32,7 @@ interface SessionState {
 const MAX_HISTORY_MESSAGES = 12;
 const MAX_BOTCAKE_TEXT_LENGTH = 1100;
 const GEMINI_TIMEOUT_MS = 3500;
+const PITCH_GRACE_WINDOW_MS = 60000;
 const HERBAL_MOTHER_STORY_VARIANTS = [
   "mẹ e năm nay 71 tuổi rồi dùng sau 7 ngày tóc đen dày trẻ ra bao nhiêu nè chị\n" +
     "bà làm ở y học cổ truyền nên chỉ cho em theo điều trị bên đó tốt lắm ạ",
@@ -74,6 +75,7 @@ function pickRandomVariant(variants: string[]): string {
 }
 const sessions = new Map<string, SessionState>();
 const handedOffUsers = new Map<string, number>();
+const recentPitchReplies = new Map<string, { reply: ConsultantReply; at: number }>();
 
 export function isSessionHandedOff(sessionId: string | undefined): boolean {
   if (!sessionId || sessionId === "external") {
@@ -165,6 +167,11 @@ function pruneExpiredSessions(now: number): void {
   for (const [key, handedOffAt] of handedOffUsers.entries()) {
     if (now - handedOffAt > config.handoffTtlMs) {
       handedOffUsers.delete(key);
+    }
+  }
+  for (const [key, entry] of recentPitchReplies.entries()) {
+    if (now - entry.at > PITCH_GRACE_WINDOW_MS) {
+      recentPitchReplies.delete(key);
     }
   }
 }
@@ -366,6 +373,29 @@ function makeSilentHandoffReply(): ConsultantReply {
   };
 }
 
+function makePitchGraceReply(cached: ConsultantReply): ConsultantReply {
+  return {
+    steps: [],
+    textMessages: ["", cached.textMessages[1] || "", cached.textMessages[2] || ""],
+    imageUrls: [...cached.imageUrls],
+    motherImageUrls: [...cached.motherImageUrls],
+    feedbackImageUrls: [...cached.feedbackImageUrls],
+    combinedText: "",
+    handedOff: true,
+  };
+}
+
+function markPitchCompleted(sessionId: string | undefined, reply: ConsultantReply): void {
+  if (!sessionId) {
+    return;
+  }
+  const now = Date.now();
+  handedOffUsers.set(sessionId, now);
+  recentPitchReplies.set(sessionId, { reply, at: now });
+  sessions.delete(sessionId);
+  reply.handedOff = true;
+}
+
 /**
  * Gửi tin nhắn của khách tới Gemini, giữ ngữ cảnh theo sessionId và trả về danh sách bước (chữ + ảnh R2)
  */
@@ -380,6 +410,11 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
 
   // Nếu khách đã hoàn tất luồng tự động / đã bị ngắt trước đó -> im lặng hoàn toàn, không gọi Gemini nữa
   if (isSessionHandedOff(normalizedSessionId)) {
+    const recentPitch = normalizedSessionId ? recentPitchReplies.get(normalizedSessionId) : undefined;
+    if (recentPitch && Date.now() - recentPitch.at <= PITCH_GRACE_WINDOW_MS) {
+      console.log(`⏳ [PitchGrace] Khách ${normalizedSessionId} nhắn liên tiếp trong ${PITCH_GRACE_WINDOW_MS / 1000}s -> giữ nguyên biến ảnh/text_2 cho luồng 1, đặt has_text_1=no.`);
+      return makePitchGraceReply(recentPitch.reply);
+    }
     console.log(`🔇 [Handoff] Khách ${normalizedSessionId} đã ngắt bot trước đó -> bỏ qua không gọi AI.`);
     return makeSilentHandoffReply();
   }
@@ -474,9 +509,7 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
       appendSessionHistory(normalizedSessionId, effectiveQuery, historySummary || reply.combinedText, pitchedThisTurn);
 
       if (pitchedThisTurn && normalizedSessionId) {
-        handedOffUsers.set(normalizedSessionId, Date.now());
-        sessions.delete(normalizedSessionId);
-        reply.handedOff = true;
+        markPitchCompleted(normalizedSessionId, reply);
         console.log(`🛑 [StopAfterPitch] Khách ${normalizedSessionId} đã nhận đủ bài giới thiệu -> tự ngắt bot để nhân viên tư vấn.`);
       }
 
@@ -501,11 +534,7 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
       if (!forceTurn1Greeting && isTransient) {
         console.warn(`⚡ [FastPitchFallback] Model "${modelName}" chậm/lỗi (${Date.now() - startedAt}ms) -> trả ngay kịch bản tư vấn để tránh Botcake timeout.`);
         const fallback = buildPitchReply(normalizePitchText1("", effectiveQuery), true);
-        if (normalizedSessionId) {
-          handedOffUsers.set(normalizedSessionId, Date.now());
-          sessions.delete(normalizedSessionId);
-          fallback.reply.handedOff = true;
-        }
+        markPitchCompleted(normalizedSessionId, fallback.reply);
         return fallback.reply;
       }
 

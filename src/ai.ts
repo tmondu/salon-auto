@@ -32,8 +32,6 @@ interface SessionState {
 const MAX_HISTORY_MESSAGES = 12;
 const MAX_BOTCAKE_TEXT_LENGTH = 1100;
 const GEMINI_TIMEOUT_MS = 3500;
-const PHONE_HANDOFF_REPLY =
-  "Dạ em cảm ơn chị đã để lại số điện thoại, bên em sẽ sớm liên hệ lại tư vấn cho mình ạ.";
 const HERBAL_MOTHER_STORY_VARIANTS = [
   "mẹ e năm nay 71 tuổi rồi dùng sau 7 ngày tóc đen dày trẻ ra bao nhiêu nè chị\n" +
     "bà làm ở y học cổ truyền nên chỉ cho em theo điều trị bên đó tốt lắm ạ",
@@ -76,14 +74,6 @@ function pickRandomVariant(variants: string[]): string {
 }
 const sessions = new Map<string, SessionState>();
 const handedOffUsers = new Map<string, number>();
-
-/**
- * Kiểm tra tin nhắn có chứa số điện thoại Việt Nam (di động hoặc máy bàn) hay không
- */
-export function containsVietnamesePhone(text: string): boolean {
-  const compact = text.replace(/[\s.\-()]/g, "");
-  return /(?:\+?84|0)(?:(?:3|5|7|8|9)\d{8,10}|2\d{9,10})(?!\d)/.test(compact);
-}
 
 export function isSessionHandedOff(sessionId: string | undefined): boolean {
   if (!sessionId || sessionId === "external") {
@@ -388,33 +378,26 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
     return makeSilentHandoffReply();
   }
 
-  // Nếu khách đã để lại SĐT trước đó -> im lặng hoàn toàn, không gọi Gemini nữa
+  // Nếu khách đã hoàn tất luồng tự động / đã bị ngắt trước đó -> im lặng hoàn toàn, không gọi Gemini nữa
   if (isSessionHandedOff(normalizedSessionId)) {
-    console.log(`🔇 [Handoff] Khách ${normalizedSessionId} đã gửi SĐT trước đó -> bỏ qua không gọi AI.`);
+    console.log(`🔇 [Handoff] Khách ${normalizedSessionId} đã ngắt bot trước đó -> bỏ qua không gọi AI.`);
     return makeSilentHandoffReply();
   }
 
-  // Nếu khách vừa gửi SĐT -> cảm ơn, đánh dấu dừng bot và không tốn token gọi Gemini
-  if (containsVietnamesePhone(query)) {
-    if (normalizedSessionId) {
-      handedOffUsers.set(normalizedSessionId, Date.now());
-      sessions.delete(normalizedSessionId);
-    }
-    console.log(`📞 [Handoff] Khách ${normalizedSessionId || "external"} vừa gửi SĐT -> cảm ơn và tạm dừng bot.`);
-    return makeTextOnlyReply(PHONE_HANDOFF_REPLY, true);
-  }
+  // Nếu Botcake gửi URL ảnh/tệp đính kèm (do khách chỉ gửi ảnh không kèm chữ) -> không đọc nhầm số trong URL
+  const effectiveQuery = /^https?:\/\/\S+$/i.test(query.trim()) ? "Khách vừa gửi ảnh tình trạng tóc" : query;
 
   const sessionState = getSessionState(normalizedSessionId);
   const history = sessionState?.history ?? [];
   const alreadyPitched = Boolean(sessionState?.pitched);
 
   // Khách cũ quay lại gửi feedback / cảm ơn / 👍 -> im lặng luôn để nhân viên tiếp, không giới thiệu lại
-  if (history.length === 0 && isExistingCustomerFeedback(query)) {
+  if (history.length === 0 && isExistingCustomerFeedback(effectiveQuery)) {
     if (normalizedSessionId) {
       handedOffUsers.set(normalizedSessionId, Date.now());
       sessions.delete(normalizedSessionId);
     }
-    console.log(`💬 [FeedbackGuard] Khách cũ ${normalizedSessionId || "external"} gửi feedback ("${query}") -> im lặng.`);
+    console.log(`💬 [FeedbackGuard] Khách cũ ${normalizedSessionId || "external"} gửi feedback ("${effectiveQuery}") -> im lặng.`);
     return makeSilentHandoffReply();
   }
 
@@ -436,14 +419,14 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
     );
   }
 
-  const hasCondition = isHairConditionText(query);
+  const hasCondition = isHairConditionText(effectiveQuery);
   const forceTurn1Greeting = history.length === 0 && !hasCondition;
 
   const userTurnText = forceTurn1Greeting
-    ? `${query}\n\n[Ghi chú hệ thống: Đây là TIN NHẮN ĐẦU TIÊN và khách chưa nói rõ tình trạng tóc. BẮT BUỘC chọn intent="greeting", chào tự nhiên và hỏi khách đang bị bạc tóc hay rụng nhiều; KHÔNG hỏi mua mấy chai.]`
+    ? `${effectiveQuery}\n\n[Ghi chú hệ thống: Đây là TIN NHẮN ĐẦU TIÊN và khách chưa nói rõ tình trạng tóc. BẮT BUỘC chọn intent="greeting", chào tự nhiên và hỏi khách đang bị bạc tóc hay rụng nhiều; KHÔNG hỏi mua mấy chai.]`
     : hasCondition
-      ? `${query}\n\n[Ghi chú hệ thống: Khách đã nêu tình trạng tóc. BẮT BUỘC chọn intent="pitch" và viết "text_1" theo đúng mẫu trấn an "Dạ mình đừng lo lắng quá ạ".]`
-      : `${query}\n\n[Ghi chú hệ thống: Khách nói ý khác ở lượt 2 mà không nêu tình trạng tóc. BẮT BUỘC chọn intent="pitch", viết 1 câu dẫn ngắn gọn theo đúng ngữ cảnh khách vừa hỏi để mời khách xem bộ thảo dược bên dưới (KHÔNG tự bịa giá nếu không có trong THÔNG TIN BỔ SUNG, KHÔNG hỏi mua mấy chai).]`;
+      ? `${effectiveQuery}\n\n[Ghi chú hệ thống: Khách đã nêu tình trạng tóc. BẮT BUỘC chọn intent="pitch" và viết "text_1" theo đúng mẫu trấn an "Dạ mình đừng lo lắng quá ạ".]`
+      : `${effectiveQuery}\n\n[Ghi chú hệ thống: Khách nói ý khác ở lượt 2 mà không nêu tình trạng tóc. BẮT BUỘC chọn intent="pitch", viết 1 câu dẫn ngắn gọn theo đúng ngữ cảnh khách vừa hỏi để mời khách xem bộ thảo dược bên dưới (KHÔNG tự bịa giá nếu không có trong THÔNG TIN BỔ SUNG, KHÔNG hỏi mua mấy chai).]`;
 
   const contents: Content[] = [...history, { role: "user", parts: [{ text: userTurnText }] }];
 
@@ -480,7 +463,7 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
 
       const { reply, historySummary, pitchedThisTurn } = parseAiOutput(
         rawText,
-        query,
+        effectiveQuery,
         forceTurn1Greeting
       );
       if (reply.steps.length === 0) {
@@ -488,7 +471,7 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
       }
 
       console.log(`🤖 [AI] Model: ${modelName} | ${Date.now() - startedAt}ms | steps=${reply.steps.length}`);
-      appendSessionHistory(normalizedSessionId, query, historySummary || reply.combinedText, pitchedThisTurn);
+      appendSessionHistory(normalizedSessionId, effectiveQuery, historySummary || reply.combinedText, pitchedThisTurn);
 
       if (pitchedThisTurn && normalizedSessionId) {
         handedOffUsers.set(normalizedSessionId, Date.now());
@@ -517,7 +500,7 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
 
       if (!forceTurn1Greeting && isTransient) {
         console.warn(`⚡ [FastPitchFallback] Model "${modelName}" chậm/lỗi (${Date.now() - startedAt}ms) -> trả ngay kịch bản tư vấn để tránh Botcake timeout.`);
-        const fallback = buildPitchReply(normalizePitchText1("", query), true);
+        const fallback = buildPitchReply(normalizePitchText1("", effectiveQuery), true);
         if (normalizedSessionId) {
           handedOffUsers.set(normalizedSessionId, Date.now());
           sessions.delete(normalizedSessionId);
@@ -539,7 +522,7 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
 
       if (history.length === 0) {
         const greetingReply = makeTextOnlyReply("Dạ em chào chị, mình đang gặp vấn đề bạc tóc hay rụng nhiều ạ để em tư vấn kỹ hơn cho mình nha?");
-        appendSessionHistory(normalizedSessionId, query, greetingReply.combinedText, false);
+        appendSessionHistory(normalizedSessionId, effectiveQuery, greetingReply.combinedText, false);
         return greetingReply;
       }
 

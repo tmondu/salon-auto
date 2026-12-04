@@ -373,6 +373,18 @@ function makeSilentHandoffReply(): ConsultantReply {
   };
 }
 
+function makeNoopReply(): ConsultantReply {
+  return {
+    steps: [],
+    textMessages: [],
+    imageUrls: [],
+    motherImageUrls: [],
+    feedbackImageUrls: [],
+    combinedText: "",
+    handedOff: false,
+  };
+}
+
 function makePitchGraceReply(cached: ConsultantReply): ConsultantReply {
   return {
     steps: [],
@@ -420,11 +432,21 @@ export async function askHairConsultant(query: string, sessionId?: string): Prom
   }
 
   // Nếu Botcake gửi URL ảnh/tệp đính kèm (do khách chỉ gửi ảnh không kèm chữ) -> không đọc nhầm số trong URL
-  const effectiveQuery = /^https?:\/\/\S+$/i.test(query.trim()) ? "Khách vừa gửi ảnh tình trạng tóc" : query;
+  const isImageOnly = /^https?:\/\/\S+$/i.test(query.trim());
+  const effectiveQuery = isImageOnly ? "Khách vừa gửi ảnh tình trạng tóc" : query;
 
   const sessionState = getSessionState(normalizedSessionId);
   const history = sessionState?.history ?? [];
   const alreadyPitched = Boolean(sessionState?.pitched);
+
+  // Khách đã được chào hỏi rồi mới gửi ảnh: KHÔNG coi ảnh là lượt 2 để bắn bài giới thiệu.
+  // Thường khách gửi ảnh rồi nhắn chữ ("Chị bị thưa tóc") ngay sau đó; nếu ảnh kích hoạt bài giới thiệu
+  // thì tin chữ đến sau sẽ ghi đè biến Botcake (text_1 rỗng) làm luồng đầu bị đứt, khách không nhận được gì.
+  // Bỏ qua ảnh (không đổi trạng thái), để tin chữ kế tiếp chạy luồng bình thường.
+  if (isImageOnly && history.length > 0 && !alreadyPitched) {
+    console.log(`🖼️  [ImageSkip] Khách ${normalizedSessionId || "external"} gửi ảnh sau lời chào -> chờ tin chữ kế tiếp, không chạy luồng.`);
+    return makeNoopReply();
+  }
 
   // Khách cũ quay lại gửi feedback / cảm ơn / 👍 -> im lặng luôn để nhân viên tiếp, không giới thiệu lại
   if (history.length === 0 && isExistingCustomerFeedback(effectiveQuery)) {

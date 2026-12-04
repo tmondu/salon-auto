@@ -56,9 +56,9 @@ const parsedSessionTtl = parseInt(process.env.SESSION_TTL_MS || "21600000", 10);
 const parsedHandoffTtl = parseInt(process.env.HANDOFF_TTL_MS || "86400000", 10);
 const parsedStepDelay = parseInt(process.env.REPLY_STEP_DELAY_MS || "2000", 10);
 const parsedRequestGap = parseInt(process.env.REQUEST_GAP_MS || "400", 10);
-// Giãn cách tối thiểu giữa 2 phản hồi API của CÙNG 1 khách. Phải lớn hơn Smart Delay đầu luồng Botcake (đang 6s)
-// để luồng cũ kịp kiểm tra has_text_1 trước khi luồng mới ghi đè biến. Đặt 0 để tắt.
-const parsedFlowSpacing = parseInt(process.env.FLOW_SPACING_MS || "7000", 10);
+// Giãn cách tối thiểu giữa 2 phản hồi API của CÙNG 1 khách (mặc định TẮT = 0).
+// Đã thử 7000ms nhưng làm API phản hồi chậm ~6s, Botcake bị timeout và khách không nhận được bài giới thiệu.
+const parsedFlowSpacing = parseInt(process.env.FLOW_SPACING_MS || "0", 10);
 
 export const config: BotConfig = {
   port: Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 3000,
@@ -82,7 +82,7 @@ export const config: BotConfig = {
   handoffTtlMs: Number.isFinite(parsedHandoffTtl) && parsedHandoffTtl > 0 ? parsedHandoffTtl : 86400000,
   replyStepDelayMs: Number.isFinite(parsedStepDelay) && parsedStepDelay >= 0 ? parsedStepDelay : 2000,
   requestGapMs: Number.isFinite(parsedRequestGap) && parsedRequestGap >= 0 ? parsedRequestGap : 400,
-  flowSpacingMs: Number.isFinite(parsedFlowSpacing) && parsedFlowSpacing >= 0 ? parsedFlowSpacing : 7000,
+  flowSpacingMs: Number.isFinite(parsedFlowSpacing) && parsedFlowSpacing >= 0 ? parsedFlowSpacing : 0,
 };
 
 export function validateConfig(): void {

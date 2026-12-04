@@ -196,6 +196,14 @@ export function createApp(): express.Express {
         typeof rawSender === "string" || typeof rawSender === "number" ? String(rawSender).trim() || "external" : "external";
       console.log(`🌐 [/api/reply] Từ: ${senderId} | Nội dung: "${userMessage}"`);
 
+      // Tin chỉ chứa link ảnh/tệp đính kèm: bỏ qua hoàn toàn, trả 204 (không có nội dung) để Botcake
+      // không lưu gì vào biến của khách -> không ghi đè biến của luồng bài giới thiệu đang chạy cùng lúc.
+      if (/^https?:\/\/\S+$/i.test(userMessage)) {
+        console.log(`🖼️  [ImageIgnore] Khách ${senderId} gửi ảnh/tệp -> bỏ qua hoàn toàn (HTTP 204).`);
+        res.status(204).end();
+        return;
+      }
+
       await waitForReplyPacing();
       const result = await runSpacedPerSession(senderId, () => askHairConsultant(userMessage, senderId));
       const chunks = splitMessage(result.combinedText, 1100);
